@@ -45,6 +45,9 @@ digit         = "0" | ... | "9" ;
    - A saved name holds every word saved to it. `@name` and `concept(name)`
      use the last one. A concept's `words` and `quantity` take all of them,
      once each, in sentence order. A concept's input word is `start`.
+   - A starting link gives at most one relation, from the first path that
+     matches. A concept uses its first match. When one of a relation's
+     concepts doesn't match, the walk backtracks to the next path.
    - A fragment continues a trip, so it has no origin. It can't use itself,
      directly or indirectly.
    - Errors. An unknown link, fragment, concept or relation. Two

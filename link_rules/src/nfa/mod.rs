@@ -113,6 +113,9 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
     pub anchor: Vec<LinkPattern<R>>,
     /// The first state, which splits over the rule's branches.
     pub start: StateId,
+    /// The most names any branch saves, to size the captures before the
+    /// walk knows its branch.
+    pub slots: u16,
 }
 
 impl<R: LinkRelation> Program<R> {

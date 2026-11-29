@@ -521,10 +521,9 @@ impl<'s> Names<'s> {
 
     /// The name that `slot` numbers.
     fn name(&self, slot: Slot) -> &'s str {
-        let index = usize::from(slot.0);
         match self {
-            Self::Branch(names) => names[index],
-            Self::Concept => CONCEPT_NAMES[index],
+            Self::Branch(names) => names[slot.index()],
+            Self::Concept => CONCEPT_NAMES[slot.index()],
         }
     }
 
@@ -532,7 +531,7 @@ impl<'s> Names<'s> {
     fn count(&self) -> u16 {
         match self {
             Self::Branch(names) => Slot::new(names.len()).0,
-            Self::Concept => Slot::new(CONCEPT_NAMES.len()).0,
+            Self::Concept => Slot::CONCEPT_SLOTS,
         }
     }
 }

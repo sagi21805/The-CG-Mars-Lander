@@ -28,6 +28,11 @@ impl Slot {
     pub(crate) const WORDS: Self = Self(1);
     /// The words that count a concept. Empty when it saves none.
     pub(crate) const QUANTITY: Self = Self(2);
+    /// How many slots a concept has, from `START` to `QUANTITY`.
+    pub(crate) const CONCEPT_SLOTS: u16 = 3;
+
+    /// The position among the captures.
+    pub(crate) fn index(self) -> usize { usize::from(self.0) }
 
     /// The slot at `index`.
     fn new(index: usize) -> Self {

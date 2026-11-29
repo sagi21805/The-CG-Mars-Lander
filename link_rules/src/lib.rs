@@ -2,13 +2,12 @@
 
 mod english;
 mod error;
-#[expect(dead_code, reason = "the matcher arrives in the next commit")]
 mod hir;
 mod language_rules;
 mod link_pattern;
-#[expect(dead_code, reason = "the matcher arrives in the next commit")]
 mod nfa;
 mod syntax;
+mod vm;
 mod word_walk;
 
 pub use error::CompileError;

@@ -49,6 +49,12 @@ impl<R: LinkRelation> Compiler<R> {
 
     /// The entry of `rule`, whose branches split in priority order.
     fn rule(&mut self, rule: Rule<R>) -> RuleEntry<R> {
+        let slots = rule
+            .branches
+            .iter()
+            .map(|branch| branch.output.slots)
+            .max()
+            .expect("a rule has a branch");
         let starts = rule
             .branches
             .into_iter()
@@ -65,6 +71,7 @@ impl<R: LinkRelation> Compiler<R> {
         RuleEntry {
             anchor: rule.anchor,
             start: self.choice(starts),
+            slots,
         }
     }
 
