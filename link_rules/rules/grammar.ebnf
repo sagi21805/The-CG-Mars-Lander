@@ -1,0 +1,53 @@
+(* The rule language. Whitespace may appear between any two tokens, and
+   `//` starts a comment that runs to the end of the line. A link is one
+   token. `on` and `concept` are reserved. *)
+
+file       = { rule | fragment | concept } ;
+rule       = name "on" links ":" branch { "|" branch } ";" ;
+branch     = path "=>" relation ;
+concept    = "concept" name ":" path ";" ;
+fragment   = name "=" steps ";" ;            (* no origin, continues a trip *)
+
+path       = trip { "," trip } ;             (* trips run in written order *)
+trip       = origin { postfix } { "->" item }
+           | "(" path ")" { quantifier } ;
+origin     = "^" end | "@" name ;            (* starting link, saved word *)
+
+steps      = sequence { "|" sequence } ;     (* left side has priority *)
+sequence   = item { "->" item } ;
+item       = atom { postfix } ;              (* apply left to right *)
+atom       = links end | name | "(" steps ")" ;
+postfix    = quantifier | ":" name ;
+end        = ".L" | ".R" ;
+
+links      = link | "[" link { "," link } "]" ;   (* list order is priority *)
+link       = upper { upper } { lower | digit | "*" } [ "!" ] ;
+quantifier = "?" | "*" | "+"                      (* greedy *)
+           | "{" number [ "," [ number ] ] "}" ;
+
+relation   = relation_name "(" argument { "," argument } ")" ;
+argument   = name "(" name ")" ;             (* concept(saved_word) *)
+
+name          = lower { lower | digit | "_" } ;
+relation_name = upper { upper | lower } ;
+number        = digit { digit } ;
+lower         = "a" | ... | "z" ;
+upper         = "A" | ... | "Z" ;
+digit         = "0" | ... | "9" ;
+
+(* Meaning.
+   - A step `X.L` or `X.R` follows an `X` link from the current word and
+     lands on the link's left or right word. `^.L` and `^.R` are the ends
+     of the rule's starting link. `!` requires exactly that subscript.
+   - Trips run in written order. A list of links, and `|`, give priority to
+     what is written first. Quantifiers are greedy, and postfixes apply
+     left to right.
+   - A saved name holds every word saved to it. `@name` and `concept(name)`
+     use the last one. A concept's `words` and `quantity` take all of them,
+     once each, in sentence order. A concept's input word is `start`.
+   - A fragment continues a trip, so it has no origin. It can't use itself,
+     directly or indirectly.
+   - Errors. An unknown link, fragment, concept or relation. A wrong
+     argument count. A name used on a path before it is saved. A concept
+     that may not save `words`, or saves anything but `words` and
+     `quantity`. *)

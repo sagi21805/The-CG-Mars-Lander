@@ -2,10 +2,6 @@
 
 use std::fmt;
 
-use pest::error::LineColLocation;
-
-use super::grammar::Rule;
-
 /// A place in the source as a person counts it, for error messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
@@ -28,13 +24,6 @@ impl Position {
     }
 }
 
-/// From the `(line, column)` pairs of `pest`.
-impl From<(usize, usize)> for Position {
-    fn from((line, column): (usize, usize)) -> Self {
-        Self { line, column }
-    }
-}
-
 /// `3:14`
 impl fmt::Display for Position {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -43,7 +32,7 @@ impl fmt::Display for Position {
 }
 
 /// Why a file doesn't follow the grammar. Prints as
-/// `3:14: expected save or quantifier`.
+/// ``3:14: expected `;` ``.
 #[derive(Debug, thiserror::Error)]
 #[error("{position}: {kind}")]
 pub struct SyntaxError {
@@ -60,47 +49,24 @@ impl SyntaxError {
     }
 }
 
-/// Keeps the position and the message of `pest`, with the grammar's rules
-/// named as a person writes them.
-impl From<pest::error::Error<Rule>> for SyntaxError {
-    fn from(error: pest::error::Error<Rule>) -> Self {
-        let error = error.renamed_rules(Rule::written);
-        let (LineColLocation::Pos(start)
-        | LineColLocation::Span(start, _)) = error.line_col;
-        Self::new(
-            start.into(),
-            SyntaxErrorKind::Grammar(error.variant.message().into_owned()),
-        )
-    }
-}
-
-impl Rule {
-    /// How an error message names the rule.
-    fn written(&self) -> String {
-        match self {
-            Self::file => "a declaration".to_owned(),
-            Self::EOI => "end of file".to_owned(),
-            Self::on_keyword => "`on`".to_owned(),
-            Self::concept_keyword => "`concept`".to_owned(),
-            Self::save => "`:name`".to_owned(),
-            Self::left => "`.L`".to_owned(),
-            Self::right => "`.R`".to_owned(),
-            Self::code => "a link".to_owned(),
-            Self::relation_name => "a relation name".to_owned(),
-            other => format!("{other:?}"),
-        }
-    }
-}
-
 /// What the parser found wrong.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum SyntaxErrorKind {
     /// The text doesn't match the grammar.
-    #[error("{0}")]
-    Grammar(
-        /// `pest`'s message, which names the grammar rules it expected.
-        String,
+    #[error("expected {0}")]
+    Expected(
+        /// What may come next, such as "a link".
+        &'static str,
     ),
+    /// A punctuation mark is missing.
+    #[error("expected `{0}`")]
+    ExpectedMark(
+        /// The mark, such as `;`.
+        &'static str,
+    ),
+    /// A character that starts no token, such as `%` or a lone `-`.
+    #[error("unexpected `{0}`")]
+    UnknownCharacter(char),
     /// A longer subscript would panic in `Subscript::new`.
     #[error("a link subscript has at most 9 positions")]
     SubscriptTooLong,
