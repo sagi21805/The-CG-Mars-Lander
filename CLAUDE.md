@@ -15,11 +15,13 @@ The same input must always give the same output. Avoid anything non-deterministi
 
 ## Repository state
 
-Early stage. The `conceptual_graphs` crate holds the conceptual graph types. The rest are foundations:
+Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `link_rules` builds graphs from linkages, and the root binary joins them. The rest are foundations:
 
 | Path | What it is |
 |---|---|
-| `conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Sentence` and `Word`. Each language's rules live in their own module (`conceptual_graphs/src/english/`). |
+| `conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Sentence` and `Word`. It only builds and holds graphs, and knows no rules. |
+| `link_rules/` | The rules that turn a linkage into a graph (`LanguageRules`, `FromLinkage`). Each language's rules live in their own module (`link_rules/src/english/`). |
+| `src/main.rs` | The `the-cg-mars-lander` binary. It parses a sentence, applies the rules and prints the graph. |
 | `link-grammar-rust-bindings/` | Git submodule (`sagi21805/link-grammar-rust-bindings`). Rust bindings: `link-grammar-sys` (raw FFI) and `link-grammar` (safe API). It has its own nested submodule, upstream C `link-grammar` 5.13.2. |
 | `sources/link-grammar.pdf` | Sleator & Temperley, *Parsing English with a Link Grammar* (1991). The original link grammar paper. |
 | `sources/conceptual-graphs.pdf` | Sowa, *Conceptual Graphs* (Handbook of Knowledge Representation, ch. 5). The CG notation and its logic (CGIF, Common Logic mapping). |
@@ -30,13 +32,15 @@ Read the PDFs (`pdftotext` works) before designing the CG encoding or the databa
 ## Language and tooling
 
 - Rust, edition 2024, stable toolchain. Follow the `rust-style` skill for all Rust code.
-- The root `Cargo.toml` is a workspace whose only member is `conceptual_graphs`, which depends on `link-grammar` by path (`link-grammar-rust-bindings/link-grammar`). The workspace excludes the submodule, which has its own workspace.
+- The root `Cargo.toml` is the `the-cg-mars-lander` package and the workspace, with members `conceptual_graphs` and `link_rules`. Shared dependencies, including the path to `link-grammar` (`link-grammar-rust-bindings/link-grammar`), are in `[workspace.dependencies]`. The workspace excludes the submodule, which has its own workspace.
 
 ## Setup and commands
 
 ```sh
 git submodule update --init --recursive   # required after a plain clone; there are nested submodules
 ```
+
+From the root, `cargo run` parses the sentence in `src/main.rs` and prints its graph.
 
 Commands, run from `link-grammar-rust-bindings/`:
 
@@ -54,7 +58,7 @@ Do not run `cargo xtask regen` unless the upstream submodule tag moved. Run `car
 
 These are the intended concepts. Update this section as decisions are made.
 
-- **Link grammar output** is a set of labeled links between words (`S`, `O`, `D`, `MV`, ...) plus the connector subscripts. The mapping from link types to CG relations is the central design problem. For now, each rule is its own hard-coded function in `english/link_rules.rs`, and English's `LanguageRules::add_linkage` calls each one by name. Don't generalise the rules (registries, tables, plug-in types) unless asked. `LanguageRules` is the only interface between languages, and rules stay hard-coded inside each language.
+- **Link grammar output** is a set of labeled links between words (`S`, `O`, `D`, `MV`, ...) plus the connector subscripts. The mapping from link types to CG relations is the central design problem. For now, each rule is its own hard-coded function in `link_rules/src/english/rules.rs`, and English's `LanguageRules::add_linkage` calls each one by name. Don't generalise the rules (registries, tables, plug-in types) unless asked. `LanguageRules`, in the `link_rules` crate, is the only interface between languages, and rules stay hard-coded inside each language.
 - **Conceptual graphs** are bipartite: concept nodes (type, referent) and relation nodes. Use CGIF/Common Logic from Sowa as the reference for semantics. Keep an internal graph type independent from any serialization format.
 - **Concept types** need a type hierarchy (a lattice) so generalization works. Decide the source: WordNet-style hypernyms, a fixed ontology, or derived from the corpus. This choice dominates retrieval quality.
 - **Associative database**: graphs are indexed by the sub-graph/generalization partial order. A query is placed in the hierarchy and its specializations are retrieved. Preserve provenance (source document and sentence) for every stored graph, so answers are traceable.
