@@ -7,3 +7,6 @@ edition = "2024"
 conceptual_graphs.workspace = true
 extend.workspace = true
 link-grammar.workspace = true
+pest.workspace = true
+pest_derive.workspace = true
+thiserror.workspace = true
