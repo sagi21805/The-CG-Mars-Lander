@@ -2,14 +2,14 @@
 //! §6.4). Each rule works like a regex. It checks whether one link has the
 //! shape it looks for, and returns the relation it found, or `None`.
 
+use conceptual_graphs::{Concept, ConceptualRelation, FoundRelation};
 use link_grammar::english::{English, Relation};
 use link_grammar::{Link, Word};
 
+use super::concept::EnglishConcept;
 use super::word_walk::EnglishWordWalk;
-use crate::language_rules::FoundRelation;
 use crate::link_pattern::{AnyPattern, LinkPattern};
 use crate::word_walk::WordWalk;
-use crate::{Concept, ConceptualRelation};
 
 /// A singular or plural subject, `Ss` or `Sp`.
 const SUBJECT: [LinkPattern; 2] = [

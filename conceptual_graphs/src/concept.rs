@@ -26,7 +26,7 @@ pub struct Context<'l, L: Language = English> {
 
 impl<'l, L: Language> Concept<'l, L> {
     /// A concept of `word` alone, such as a preposition or an adverb.
-    pub(crate) fn single(word: Word<'l, L>) -> Self {
+    pub fn single(word: Word<'l, L>) -> Self {
         Self {
             words: vec![word],
             context: Context::default(),

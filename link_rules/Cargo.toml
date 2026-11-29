@@ -1,0 +1,9 @@
+[package]
+name = "link_rules"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+conceptual_graphs.workspace = true
+extend.workspace = true
+link-grammar.workspace = true

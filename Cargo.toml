@@ -1,4 +1,9 @@
 [workspace]
-members = ["conceptual_graphs"]
+members = ["conceptual_graphs", "link_rules"]
 exclude = ["link-grammar-rust-bindings"]
 resolver = "3"
+
+[workspace.dependencies]
+conceptual_graphs = { path = "conceptual_graphs" }
+extend = "1"
+link-grammar = { path = "link-grammar-rust-bindings/link-grammar" }

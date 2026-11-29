@@ -2,10 +2,9 @@ use std::fmt;
 use std::ops::Index;
 
 use link_grammar::english::English;
-use link_grammar::{Language, Linkage, Sentence};
+use link_grammar::{Language, Sentence};
 
-use crate::language_rules::FoundRelation;
-use crate::{Concept, ConceptualRelation, LanguageRules};
+use crate::{Concept, ConceptualRelation};
 
 /// One sentence as a conceptual graph, in Fuchs's tuple form. Each
 /// relation refers to its concepts by [`ConceptId`], so a concept that
@@ -15,6 +14,10 @@ pub struct ConceptualGraph<'l, L: Language = English> {
     pub concepts: Vec<Concept<'l, L>>,
     pub relations: Vec<ConceptualRelation>,
 }
+
+/// A relation that holds its concepts, before a graph gives them ids.
+pub type FoundRelation<'l, L = English> =
+    ConceptualRelation<Concept<'l, L>>;
 
 /// A concept's position in [`ConceptualGraph::concepts`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,7 +53,7 @@ impl<'l, L: Language> ConceptualGraph<'l, L> {
 
     /// Adds each relation in `found` and its concepts, merging any
     /// concept the graph already has.
-    pub(crate) fn add_relations(
+    pub fn add_relations(
         &mut self,
         found: impl Iterator<Item = FoundRelation<'l, L>>,
     ) {
@@ -82,22 +85,6 @@ impl<'l, L: Language> ConceptualGraph<'l, L> {
                 pair.iter().all(|half| self.relations.contains(half))
             })
             .collect()
-    }
-}
-
-/// Works for any language with rules.
-impl<'l, L: LanguageRules> ConceptualGraph<'l, L> {
-    /// The graph the rules of `L` build from `linkage`, a linkage of
-    /// `sentence`. Each rule tries every link. Relations come out grouped
-    /// by rule, in the order the language calls its rules, and in link
-    /// order within a rule.
-    pub fn from_linkage(
-        sentence: &'l Sentence<'l, L>,
-        linkage: &'l Linkage<'l, L>,
-    ) -> Self {
-        let mut graph = Self::new(sentence);
-        L::add_linkage(&mut graph, linkage);
-        graph
     }
 }
 

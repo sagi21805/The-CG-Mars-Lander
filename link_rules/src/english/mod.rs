@@ -1,18 +1,19 @@
 //! Fuchs's rules for English (`theory.pdf`, §4.4, §5.1 and §6.2 to §6.4).
 
 mod concept;
-mod link_rules;
+mod rules;
 mod word_walk;
 
+use conceptual_graphs::ConceptualGraph;
 use link_grammar::Linkage;
 use link_grammar::english::English;
 
-use self::link_rules::{
+use self::rules::{
     adjective, adverb_after_verb, adverb_before_verb, infinitive_svo,
     noun_modifier, object, object_of_object, participle_svo, possessive,
     preposition, purpose, relative_subject, sub_svo, subject, svo,
 };
-use crate::{ConceptualGraph, LanguageRules};
+use crate::LanguageRules;
 
 impl LanguageRules for English {
     fn add_linkage<'l>(
