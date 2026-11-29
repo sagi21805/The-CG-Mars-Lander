@@ -37,8 +37,10 @@ digit         = "0" | ... | "9" ;
 
 (* Meaning.
    - A step `X.L` or `X.R` follows an `X` link from the current word and
-     lands on the link's left or right word. `^.L` and `^.R` are the ends
-     of the rule's starting link. `!` requires exactly that subscript.
+     lands on the link's left or right word, Fuchs's `[word]Δ_L X` and
+     `[word]Δ_R X` (theory.pdf, §5.1, eq. 5.1 to 5.4). `^.L` and `^.R` are
+     the ends of the rule's starting link. `!` requires exactly that
+     subscript.
    - Trips run in written order. A list of links, and `|`, give priority to
      what is written first. Quantifiers are greedy, and postfixes apply
      left to right.

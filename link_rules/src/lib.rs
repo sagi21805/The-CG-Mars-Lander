@@ -8,7 +8,6 @@ mod link_pattern;
 mod nfa;
 mod syntax;
 mod vm;
-mod word_walk;
 
 pub use error::CompileError;
 pub use language_rules::{FromLinkage, LanguageRules};
