@@ -2,9 +2,10 @@
 //! of its grammar rule, and the next token picks every choice.
 
 use super::ast;
-use super::error::{SyntaxError, SyntaxErrorKind};
+use super::error::SyntaxErrorKind;
 use super::lexer::{Token, TokenKind};
 use super::tokens::Tokens;
+use crate::error::CompileError;
 
 /// The most positions a link subscript has, which `Subscript::new`
 /// asserts.
@@ -13,12 +14,12 @@ const SUBSCRIPT_POSITIONS: usize = 9;
 /// A piece of syntax that reads itself from the tokens.
 pub(super) trait Parse<'s>: Sized {
     /// Reads one from the front of `tokens`.
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError>;
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError>;
 }
 
 impl<'s> Parse<'s> for ast::File<'s> {
     // { declaration }
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let mut declarations = Vec::new();
         while tokens.peek().kind != TokenKind::End {
             declarations.push(tokens.parse()?);
@@ -29,7 +30,7 @@ impl<'s> Parse<'s> for ast::File<'s> {
 
 impl<'s> Parse<'s> for ast::Declaration<'s> {
     // concept | rule | fragment
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let first = tokens.peek();
         match first.kind {
             TokenKind::Concept => tokens.parse().map(Self::Concept),
@@ -41,7 +42,7 @@ impl<'s> Parse<'s> for ast::Declaration<'s> {
 
 impl<'s> ast::Declaration<'s> {
     /// A rule or a fragment, which the token after the name tells apart.
-    fn named(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn named(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let name = tokens.parse()?;
         let next = tokens.advance();
         match next.kind {
@@ -60,7 +61,7 @@ impl<'s> ast::Rule<'s> {
     fn after_on(
         name: ast::Name<'s>,
         tokens: &mut Tokens<'s>,
-    ) -> Result<Self, SyntaxError> {
+    ) -> Result<Self, CompileError> {
         let anchor = tokens.parse()?;
         tokens.expect(TokenKind::Colon)?;
         let branches = tokens.separated(TokenKind::Pipe)?;
@@ -78,7 +79,7 @@ impl<'s> ast::Fragment<'s> {
     fn after_equals(
         name: ast::Name<'s>,
         tokens: &mut Tokens<'s>,
-    ) -> Result<Self, SyntaxError> {
+    ) -> Result<Self, CompileError> {
         let steps = tokens.parse()?;
         tokens.expect(TokenKind::Semicolon)?;
         Ok(Self { name, steps })
@@ -87,7 +88,7 @@ impl<'s> ast::Fragment<'s> {
 
 impl<'s> Parse<'s> for ast::Concept<'s> {
     // "concept" name ":" path ";"
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         // The caller has seen the keyword.
         tokens.advance();
         let name = tokens.parse()?;
@@ -100,7 +101,7 @@ impl<'s> Parse<'s> for ast::Concept<'s> {
 
 impl<'s> Parse<'s> for ast::Branch<'s> {
     // path "=>" relation
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let path = tokens.parse()?;
         tokens.expect(TokenKind::FatArrow)?;
         Ok(Self {
@@ -112,7 +113,7 @@ impl<'s> Parse<'s> for ast::Branch<'s> {
 
 impl<'s> Parse<'s> for ast::Path<'s> {
     // trip { "," trip }
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         Ok(Self {
             trips: tokens.separated(TokenKind::Comma)?,
         })
@@ -121,7 +122,7 @@ impl<'s> Parse<'s> for ast::Path<'s> {
 
 impl<'s> Parse<'s> for ast::Trip<'s> {
     // walk | group
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let first = tokens.peek();
         match first.kind {
             TokenKind::Caret | TokenKind::At => Self::walk(tokens),
@@ -133,7 +134,7 @@ impl<'s> Parse<'s> for ast::Trip<'s> {
 
 impl<'s> ast::Trip<'s> {
     /// `origin { postfix } { "->" item }`
-    fn walk(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn walk(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let origin = tokens.parse()?;
         let postfixes = ast::Postfix::all(tokens)?;
         let mut items = Vec::new();
@@ -148,7 +149,7 @@ impl<'s> ast::Trip<'s> {
     }
 
     /// `"(" path ")" { quantifier }`
-    fn group(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn group(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         tokens.expect(TokenKind::OpenParen)?;
         let path = tokens.parse()?;
         tokens.expect(TokenKind::CloseParen)?;
@@ -162,10 +163,13 @@ impl<'s> ast::Trip<'s> {
 
 impl<'s> Parse<'s> for ast::Origin<'s> {
     // "^" end | "@" name
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let first = tokens.advance();
         match first.kind {
-            TokenKind::Caret => tokens.parse().map(Self::Anchor),
+            TokenKind::Caret => Ok(Self::Anchor {
+                end: tokens.parse()?,
+                span: first.span,
+            }),
             TokenKind::At => tokens.parse().map(Self::Saved),
             _ => Err(tokens.expected("`^` or `@`", first)),
         }
@@ -174,7 +178,7 @@ impl<'s> Parse<'s> for ast::Origin<'s> {
 
 impl<'s> Parse<'s> for ast::End {
     // ".L" | ".R"
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let next = tokens.advance();
         match next.kind {
             TokenKind::Left => Ok(Self::Left),
@@ -186,7 +190,7 @@ impl<'s> Parse<'s> for ast::End {
 
 impl<'s> Parse<'s> for ast::Steps<'s> {
     // sequence { "|" sequence }
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         Ok(Self {
             alternatives: tokens.separated(TokenKind::Pipe)?,
         })
@@ -195,7 +199,7 @@ impl<'s> Parse<'s> for ast::Steps<'s> {
 
 impl<'s> Parse<'s> for ast::Sequence<'s> {
     // item { "->" item }
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         Ok(Self {
             items: tokens.separated(TokenKind::Arrow)?,
         })
@@ -204,7 +208,7 @@ impl<'s> Parse<'s> for ast::Sequence<'s> {
 
 impl<'s> Parse<'s> for ast::Item<'s> {
     // atom { postfix }
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         Ok(Self {
             atom: tokens.parse()?,
             postfixes: ast::Postfix::all(tokens)?,
@@ -214,7 +218,7 @@ impl<'s> Parse<'s> for ast::Item<'s> {
 
 impl<'s> Parse<'s> for ast::Atom<'s> {
     // links end | name | "(" steps ")"
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let first = tokens.peek();
         match first.kind {
             TokenKind::OpenBracket | TokenKind::Upper(_) => {
@@ -229,7 +233,7 @@ impl<'s> Parse<'s> for ast::Atom<'s> {
 
 impl<'s> ast::Atom<'s> {
     /// `links end`
-    fn step(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn step(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         Ok(Self::Step {
             links: tokens.parse()?,
             end: tokens.parse()?,
@@ -237,7 +241,7 @@ impl<'s> ast::Atom<'s> {
     }
 
     /// `"(" steps ")"`
-    fn group(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn group(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         tokens.expect(TokenKind::OpenParen)?;
         let steps = tokens.parse()?;
         tokens.expect(TokenKind::CloseParen)?;
@@ -247,7 +251,7 @@ impl<'s> ast::Atom<'s> {
 
 impl<'s> ast::Postfix<'s> {
     /// `{ postfix }`, every one that comes next.
-    fn all(tokens: &mut Tokens<'s>) -> Result<Vec<Self>, SyntaxError> {
+    fn all(tokens: &mut Tokens<'s>) -> Result<Vec<Self>, CompileError> {
         let mut postfixes = Vec::new();
         while tokens.peek().kind.starts_postfix() {
             postfixes.push(tokens.parse()?);
@@ -258,7 +262,7 @@ impl<'s> ast::Postfix<'s> {
 
 impl<'s> Parse<'s> for ast::Postfix<'s> {
     // quantifier | ":" name
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         if tokens.take_if(TokenKind::Colon) {
             tokens.parse().map(Self::Save)
         } else {
@@ -269,7 +273,7 @@ impl<'s> Parse<'s> for ast::Postfix<'s> {
 
 impl<'s> Parse<'s> for ast::Quantifier {
     // "?" | "*" | "+" | range
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let first = tokens.advance();
         match first.kind {
             TokenKind::Question => Ok(Self {
@@ -291,7 +295,7 @@ impl ast::Quantifier {
     fn after_brace<'s>(
         brace: Token<'s>,
         tokens: &mut Tokens<'s>,
-    ) -> Result<Self, SyntaxError> {
+    ) -> Result<Self, CompileError> {
         let min = tokens.parse()?;
         let max = if !tokens.take_if(TokenKind::Comma) {
             Some(min)
@@ -312,7 +316,7 @@ impl ast::Quantifier {
 
 /// A `number` of the grammar.
 impl<'s> Parse<'s> for u32 {
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let next = tokens.advance();
         let TokenKind::Number(digits) = next.kind else {
             return Err(tokens.expected("a number", next));
@@ -325,7 +329,7 @@ impl<'s> Parse<'s> for u32 {
 
 impl<'s> Parse<'s> for ast::Links<'s> {
     // link | "[" link { "," link } "]"
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         if !tokens.take_if(TokenKind::OpenBracket) {
             return Ok(Self {
                 alternatives: vec![tokens.parse()?],
@@ -339,7 +343,7 @@ impl<'s> Parse<'s> for ast::Links<'s> {
 
 impl<'s> Parse<'s> for ast::Link<'s> {
     // "MVp!" -> code "MV", subscript "p", exact
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let next = tokens.advance();
         let TokenKind::Upper(word) = next.kind else {
             return Err(tokens.expected("a link", next));
@@ -370,7 +374,7 @@ impl<'s> Parse<'s> for ast::Link<'s> {
 
 impl<'s> Parse<'s> for ast::Relation<'s> {
     // relation_name "(" argument { "," argument } ")"
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let name = ast::Name::of_relation(tokens)?;
         tokens.expect(TokenKind::OpenParen)?;
         let arguments = tokens.separated(TokenKind::Comma)?;
@@ -381,7 +385,7 @@ impl<'s> Parse<'s> for ast::Relation<'s> {
 
 impl<'s> Parse<'s> for ast::Argument<'s> {
     // name "(" name ")"
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let concept = tokens.parse()?;
         tokens.expect(TokenKind::OpenParen)?;
         let word = tokens.parse()?;
@@ -392,7 +396,7 @@ impl<'s> Parse<'s> for ast::Argument<'s> {
 
 impl<'s> Parse<'s> for ast::Name<'s> {
     // name
-    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let next = tokens.advance();
         let TokenKind::Name(text) = next.kind else {
             return Err(tokens.expected("a name", next));
@@ -406,7 +410,7 @@ impl<'s> Parse<'s> for ast::Name<'s> {
 
 impl<'s> ast::Name<'s> {
     /// `relation_name`, an uppercase word of letters only.
-    fn of_relation(tokens: &mut Tokens<'s>) -> Result<Self, SyntaxError> {
+    fn of_relation(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let next = tokens.advance();
         match next.kind {
             TokenKind::Upper(text)

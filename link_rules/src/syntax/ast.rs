@@ -91,7 +91,12 @@ pub(crate) enum Trip<'s> {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Origin<'s> {
     /// An end of the starting link, `^.L` or `^.R`.
-    Anchor(End),
+    Anchor {
+        /// The end to start from.
+        end: End,
+        /// Where the `^` is, for errors about it.
+        span: Range<usize>,
+    },
     /// A saved word, `@name`.
     Saved(Name<'s>),
 }

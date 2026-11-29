@@ -2,7 +2,8 @@
 
 use std::range::Range;
 
-use super::error::{Position, SyntaxError, SyntaxErrorKind};
+use super::error::SyntaxErrorKind;
+use crate::error::{CompileError, Position};
 
 /// Each punctuation mark and its text. Longer marks come first, so `=>`
 /// isn't read as `=`.
@@ -121,7 +122,9 @@ impl<'s> Lexer<'s> {
     }
 
     /// Every token of the source. The last one is `TokenKind::End`.
-    pub(super) fn tokens(mut self) -> Result<Vec<Token<'s>>, SyntaxError> {
+    pub(super) fn tokens(
+        mut self,
+    ) -> Result<Vec<Token<'s>>, CompileError> {
         let mut tokens = Vec::new();
         loop {
             let token = self.token()?;
@@ -133,7 +136,7 @@ impl<'s> Lexer<'s> {
     }
 
     /// Reads the next token.
-    fn token(&mut self) -> Result<Token<'s>, SyntaxError> {
+    fn token(&mut self) -> Result<Token<'s>, CompileError> {
         let rest = after_trivia(&self.source[self.offset..]);
         let start = self.source.len() - rest.len();
         let (kind, length) = match rest.chars().next() {
@@ -142,7 +145,7 @@ impl<'s> Lexer<'s> {
             Some('A'..='Z') => uppercase_word(rest),
             Some('0'..='9') => number(rest),
             Some(first) => punctuation(rest).ok_or_else(|| {
-                SyntaxError::new(
+                CompileError::new(
                     Position::at(self.source, start),
                     SyntaxErrorKind::UnknownCharacter(first),
                 )

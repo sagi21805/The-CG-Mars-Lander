@@ -7,4 +7,4 @@ mod relation;
 
 pub use concept::{Concept, Context};
 pub use graph::{ConceptId, ConceptualGraph, FoundRelation};
-pub use relation::ConceptualRelation;
+pub use relation::{ConceptualRelation, RelationKind};

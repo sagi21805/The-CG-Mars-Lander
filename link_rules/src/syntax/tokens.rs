@@ -1,8 +1,9 @@
 //! The token stream the parser reads.
 
-use super::error::{Position, SyntaxError, SyntaxErrorKind};
+use super::error::SyntaxErrorKind;
 use super::lexer::{Lexer, Token, TokenKind};
 use super::parse::Parse;
+use crate::error::{CompileError, Position};
 
 /// The tokens of a file, read from left to right.
 pub(super) struct Tokens<'s> {
@@ -16,7 +17,7 @@ pub(super) struct Tokens<'s> {
 
 impl<'s> Tokens<'s> {
     /// Fails if some character starts no token.
-    pub(super) fn new(source: &'s str) -> Result<Self, SyntaxError> {
+    pub(super) fn new(source: &'s str) -> Result<Self, CompileError> {
         Ok(Self {
             source,
             tokens: Lexer::new(source).tokens()?,
@@ -51,7 +52,7 @@ impl<'s> Tokens<'s> {
     pub(super) fn expect(
         &mut self,
         kind: TokenKind<'static>,
-    ) -> Result<(), SyntaxError> {
+    ) -> Result<(), CompileError> {
         if self.take_if(kind) {
             return Ok(());
         }
@@ -64,7 +65,7 @@ impl<'s> Tokens<'s> {
     /// Reads any piece of syntax.
     pub(super) fn parse<T: Parse<'s>>(
         &mut self,
-    ) -> Result<T, SyntaxError> {
+    ) -> Result<T, CompileError> {
         T::parse(self)
     }
 
@@ -72,7 +73,7 @@ impl<'s> Tokens<'s> {
     pub(super) fn separated<T: Parse<'s>>(
         &mut self,
         separator: TokenKind<'static>,
-    ) -> Result<Vec<T>, SyntaxError> {
+    ) -> Result<Vec<T>, CompileError> {
         let mut items = vec![self.parse()?];
         while self.take_if(separator) {
             items.push(self.parse()?);
@@ -85,7 +86,7 @@ impl<'s> Tokens<'s> {
         &self,
         what: &'static str,
         found: Token<'s>,
-    ) -> SyntaxError {
+    ) -> CompileError {
         self.error(found, SyntaxErrorKind::Expected(what))
     }
 
@@ -94,7 +95,10 @@ impl<'s> Tokens<'s> {
         &self,
         found: Token<'s>,
         kind: SyntaxErrorKind,
-    ) -> SyntaxError {
-        SyntaxError::new(Position::at(self.source, found.span.start), kind)
+    ) -> CompileError {
+        CompileError::new(
+            Position::at(self.source, found.span.start),
+            kind,
+        )
     }
 }

@@ -47,7 +47,7 @@ digit         = "0" | ... | "9" ;
      once each, in sentence order. A concept's input word is `start`.
    - A fragment continues a trip, so it has no origin. It can't use itself,
      directly or indirectly.
-   - Errors. An unknown link, fragment, concept or relation. A wrong
-     argument count. A name used on a path before it is saved. A concept
-     that may not save `words`, or saves anything but `words` and
-     `quantity`. *)
+   - Errors. An unknown link, fragment, concept or relation. Two
+     declarations with one name. A wrong argument count. A name used on a
+     path before it is saved. A concept that may not save `words`, names
+     anything but `start`, `words` and `quantity`, or uses `^`. *)

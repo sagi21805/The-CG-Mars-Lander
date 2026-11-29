@@ -26,10 +26,7 @@ const SUBSCRIPT_POSITIONS: usize = 9;
 impl<R: LinkRelation> LinkPattern<R> {
     /// The pattern for `relation` with at least the letters of
     /// `subscript`, which is empty for any subscript.
-    pub(crate) const fn at_least(
-        relation: R,
-        subscript: &'static str,
-    ) -> Self {
+    pub(crate) const fn at_least(relation: R, subscript: &str) -> Self {
         Self {
             relation,
             subscript: Subscript::new(subscript),
@@ -39,10 +36,7 @@ impl<R: LinkRelation> LinkPattern<R> {
 
     /// The pattern for `relation` with the letters of `subscript` and no
     /// others, which is empty for a bare label.
-    pub(crate) const fn exact(
-        relation: R,
-        subscript: &'static str,
-    ) -> Self {
+    pub(crate) const fn exact(relation: R, subscript: &str) -> Self {
         Self {
             matching: Matching::Exact,
             relation,
