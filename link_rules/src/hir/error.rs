@@ -6,19 +6,13 @@ pub(crate) enum HirErrorKind {
     /// No relation of the language has this link code.
     #[error("no link is named `{0}`")]
     UnknownLink(String),
-    /// No fragment has this name.
-    #[error("no fragment is named `{0}`")]
-    UnknownFragment(String),
     /// No concept has this name.
     #[error("no concept is named `{0}`")]
     UnknownConcept(String),
     /// `ConceptualRelation` has no such variant.
     #[error("no relation is named `{0}`")]
     UnknownRelation(String),
-    /// The fragment uses itself, directly or through others.
-    #[error("the fragment `{0}` uses itself")]
-    RecursiveFragment(String),
-    /// Two rules, fragments or concepts share this name.
+    /// Two rules or concepts share this name.
     #[error("`{0}` is declared twice")]
     DuplicateName(String),
     /// The relation joins a different number of concepts.

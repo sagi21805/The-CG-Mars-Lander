@@ -5,14 +5,12 @@ use std::range::Range;
 use super::error::SyntaxErrorKind;
 use crate::error::{CompileError, Position};
 
-/// Each punctuation mark and its text. Longer marks come first, so `=>`
-/// isn't read as `=`.
+/// Each punctuation mark and its text.
 const PUNCTUATION: &[(&str, TokenKind<'static>)] = &[
     ("=>", TokenKind::FatArrow),
     ("->", TokenKind::Arrow),
     (".L", TokenKind::Left),
     (".R", TokenKind::Right),
-    ("=", TokenKind::Equals),
     (":", TokenKind::Colon),
     (";", TokenKind::Semicolon),
     (",", TokenKind::Comma),
@@ -33,7 +31,7 @@ const PUNCTUATION: &[(&str, TokenKind<'static>)] = &[
 /// One word or punctuation mark of the grammar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TokenKind<'s> {
-    /// A lowercase word, such as `aux`, that isn't a keyword.
+    /// A lowercase word, such as `head`, that isn't a keyword.
     Name(&'s str),
     /// An uppercase word with its subscript and `!`, such as `MVp` or
     /// `Agent`. The parser decides whether it's a link or a relation.
@@ -52,8 +50,6 @@ pub(super) enum TokenKind<'s> {
     Left,
     /// `.R`
     Right,
-    /// `=`
-    Equals,
     /// `:`
     Colon,
     /// `;`

@@ -1,6 +1,6 @@
 //! The checked form of a rules file, which the compiler reads, as
-//! `regex-syntax`'s `Hir` is for a regex. Fragments are inlined, names
-//! are slots and links are patterns.
+//! `regex-syntax`'s `Hir` is for a regex. Names are slots and links are
+//! patterns.
 
 mod check;
 mod error;
@@ -110,7 +110,7 @@ pub(crate) struct Rule<R: LinkRelation> {
 /// One way a rule can match, and what it then builds.
 #[derive(Debug)]
 pub(crate) struct Branch<R: LinkRelation> {
-    /// The walk, with fragments inlined.
+    /// The walk.
     pub path: Hir<R>,
     /// The relation a successful walk produces.
     pub output: Output,

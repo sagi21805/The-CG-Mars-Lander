@@ -22,10 +22,8 @@ pub(crate) struct Translator<'a, 's> {
     source: &'s str,
     /// The syntax tree of `source`.
     file: &'a ast::File<'s>,
-    /// The fragments to inline. A `BTreeMap`, so nothing depends on hash
-    /// order.
-    fragments: BTreeMap<&'s str, &'a ast::Fragment<'s>>,
-    /// Each concept's index, to resolve relation arguments.
+    /// Each concept's index, to resolve relation arguments. A `BTreeMap`,
+    /// so nothing depends on hash order.
     concepts: BTreeMap<&'s str, ConceptIndex>,
 }
 
@@ -39,7 +37,6 @@ impl<'a, 's> Translator<'a, 's> {
         let mut translator = Self {
             source,
             file,
-            fragments: BTreeMap::new(),
             concepts: BTreeMap::new(),
         };
         let mut declared = BTreeSet::new();
@@ -72,28 +69,19 @@ impl<'a, 's> Translator<'a, 's> {
                 ast::Declaration::Concept(concept) => {
                     rule_set.concepts.push(self.concept(concept)?);
                 }
-                ast::Declaration::Fragment(fragment) => {
-                    self.check_fragment::<R>(fragment)?;
-                }
             }
         }
         Ok(rule_set)
     }
 
-    /// Adds `declaration` to the table of its kind.
-    fn add(&mut self, declaration: &'a ast::Declaration<'s>) {
-        match declaration {
-            ast::Declaration::Fragment(fragment) => {
-                self.fragments.insert(fragment.name.text, fragment);
-            }
-            ast::Declaration::Concept(concept) => {
-                let index = ConceptIndex(
-                    u16::try_from(self.concepts.len())
-                        .expect("a file has fewer than 65536 concepts"),
-                );
-                self.concepts.insert(concept.name.text, index);
-            }
-            ast::Declaration::Rule(_) => {}
+    /// Numbers `declaration` when it is a concept.
+    fn add(&mut self, declaration: &ast::Declaration<'s>) {
+        if let ast::Declaration::Concept(concept) = declaration {
+            let index = ConceptIndex(
+                u16::try_from(self.concepts.len())
+                    .expect("a file has fewer than 65536 concepts"),
+            );
+            self.concepts.insert(concept.name.text, index);
         }
     }
 
@@ -153,17 +141,6 @@ impl<'a, 's> Translator<'a, 's> {
         Ok(path)
     }
 
-    /// Translates `fragment` on its own, so one that nothing uses is
-    /// still checked.
-    fn check_fragment<R: LinkRelation>(
-        &self,
-        fragment: &ast::Fragment<'s>,
-    ) -> Result<(), CompileError> {
-        Scope::new(self, Names::Branch(Vec::new()))
-            .fragment::<R>(&fragment.name)
-            .map(drop)
-    }
-
     /// The patterns of `links`, in list order.
     fn patterns<R: LinkRelation>(
         &self,
@@ -192,19 +169,6 @@ impl<'a, 's> Translator<'a, 's> {
         Ok(match link.exact {
             true => LinkPattern::exact(relation, link.subscript),
             false => LinkPattern::at_least(relation, link.subscript),
-        })
-    }
-
-    /// The fragment declared as `name`.
-    fn fragment_named(
-        &self,
-        name: &ast::Name<'s>,
-    ) -> Result<&'a ast::Fragment<'s>, CompileError> {
-        self.fragments.get(name.text).copied().ok_or_else(|| {
-            self.error(
-                name.span,
-                HirErrorKind::UnknownFragment(name.text.to_owned()),
-            )
         })
     }
 
@@ -240,8 +204,6 @@ struct Scope<'t, 'a, 's> {
     /// Where each slot is first used with `@`, so the saved-before-used
     /// check can point at it.
     first_use: BTreeMap<Slot, Range<usize>>,
-    /// The fragments being inlined now, to catch recursion.
-    expanding: Vec<&'s str>,
 }
 
 impl<'t, 'a, 's> Scope<'t, 'a, 's> {
@@ -251,7 +213,6 @@ impl<'t, 'a, 's> Scope<'t, 'a, 's> {
             translator,
             names,
             first_use: BTreeMap::new(),
-            expanding: Vec::new(),
         }
     }
 
@@ -350,8 +311,8 @@ impl<'t, 'a, 's> Scope<'t, 'a, 's> {
         self.postfixed(atom, &item.postfixes)
     }
 
-    /// A step, a fragment or a group of steps. A step with several links
-    /// becomes a choice in list order.
+    /// A step or a group of steps. A step with several links becomes a
+    /// choice in list order.
     fn atom<R: LinkRelation>(
         &mut self,
         atom: &ast::Atom<'s>,
@@ -366,7 +327,6 @@ impl<'t, 'a, 's> Scope<'t, 'a, 's> {
                     .collect();
                 Ok(Hir::choice(steps))
             }
-            ast::Atom::Fragment(name) => self.fragment(name),
             ast::Atom::Group(steps) => self.steps(steps),
         }
     }
@@ -391,25 +351,6 @@ impl<'t, 'a, 's> Scope<'t, 'a, 's> {
                     Ok(Hir::sequence(vec![hir, save]))
                 }
             })
-    }
-
-    /// The steps of the fragment `name`, inlined so that the names it
-    /// saves belong to this scope.
-    fn fragment<R: LinkRelation>(
-        &mut self,
-        name: &ast::Name<'s>,
-    ) -> Result<Hir<R>, CompileError> {
-        if self.expanding.contains(&name.text) {
-            return Err(self.translator.error(
-                name.span,
-                HirErrorKind::RecursiveFragment(name.text.to_owned()),
-            ));
-        }
-        let fragment = self.translator.fragment_named(name)?;
-        self.expanding.push(name.text);
-        let hir = self.steps(&fragment.steps);
-        self.expanding.pop();
-        hir
     }
 
     /// The relation after `=>`, whose words `saved` must hold.
@@ -584,7 +525,6 @@ impl<'s> ast::Declaration<'s> {
         match self {
             Self::Rule(rule) => rule.name,
             Self::Concept(concept) => concept.name,
-            Self::Fragment(fragment) => fragment.name,
         }
     }
 }

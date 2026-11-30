@@ -2,12 +2,11 @@
    `//` starts a comment that runs to the end of the line. A link is one
    token. `on` and `concept` are reserved. *)
 
-file       = { rule | fragment | concept } ;
+file       = { rule | concept } ;
 rule       = name "on" links branch { "|" branch } ";" ;
 branch     = block "=>" relation ;
 concept    = "concept" name "(" name ")" block ;
 block      = "{" path "}" ;
-fragment   = name "=" steps ";" ;            (* no origin, continues a trip *)
 
 path       = trip { "," trip } ;             (* trips run in written order *)
 trip       = origin { postfix } { "->" item }
@@ -17,7 +16,7 @@ origin     = "^" end | "@" name ;            (* starting link, saved word *)
 steps      = sequence { "|" sequence } ;     (* left side has priority *)
 sequence   = item { "->" item } ;
 item       = atom { postfix } ;              (* apply left to right *)
-atom       = links end | name | "(" steps ")" ;
+atom       = links end | "(" steps ")" ;
 postfix    = quantifier | ":" name ;
 end        = ".L" | ".R" ;
 
@@ -55,10 +54,8 @@ digit         = "0" | ... | "9" ;
    - A starting link gives at most one relation, from the first path that
      matches. A concept uses its first match. When one of a relation's
      concepts doesn't match, the walk backtracks to the next path.
-   - A fragment continues a trip, so it has no origin. It can't use itself,
-     directly or indirectly.
-   - Errors. An unknown link, fragment, concept or relation. Two
-     declarations with one name. A wrong argument count. A name used on a
-     path before it is saved. A concept that may not save `words`, names
-     anything but its parameter, `words` and `quantity`, calls its
-     parameter `words` or `quantity`, or uses `^`. *)
+   - Errors. An unknown link, concept or relation. Two declarations with
+     one name. A wrong argument count. A name used on a path before it is
+     saved. A concept that may not save `words`, names anything but its
+     parameter, `words` and `quantity`, calls its parameter `words` or
+     `quantity`, or uses `^`. *)

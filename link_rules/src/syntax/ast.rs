@@ -17,8 +17,6 @@ pub(crate) enum Declaration<'s> {
     Rule(Rule<'s>),
     /// `concept name(parameter) { ... }`
     Concept(Concept<'s>),
-    /// `name = ...;`
-    Fragment(Fragment<'s>),
 }
 
 /// A `name on links { ... }` declaration, which builds relations.
@@ -53,15 +51,6 @@ pub(crate) struct Concept<'s> {
     pub path: Path<'s>,
 }
 
-/// A `name = steps;` declaration, a piece of a trip that others reuse.
-#[derive(Debug)]
-pub(crate) struct Fragment<'s> {
-    /// The name that steps refer to, such as `aux`.
-    pub name: Name<'s>,
-    /// The steps that replace each use of the name.
-    pub steps: Steps<'s>,
-}
-
 /// The whole walk of a branch or concept.
 #[derive(Debug)]
 pub(crate) struct Path<'s> {
@@ -72,7 +61,7 @@ pub(crate) struct Path<'s> {
 /// One part of a path, which states where it starts.
 #[derive(Debug)]
 pub(crate) enum Trip<'s> {
-    /// A walk from an origin, such as `^.R:v->aux->S.L`.
+    /// A walk from an origin, such as `^.R:prep->J.R:obj`.
     Walk {
         /// Where the walk starts.
         origin: Origin<'s>,
@@ -146,8 +135,6 @@ pub(crate) enum Atom<'s> {
         /// The end of the link to land on.
         end: End,
     },
-    /// A use of a fragment, such as `aux`.
-    Fragment(Name<'s>),
     /// Parenthesized steps, such as `(TO.R->I.R | Pg.R)`.
     Group(Steps<'s>),
 }

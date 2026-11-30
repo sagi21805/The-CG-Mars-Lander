@@ -29,39 +29,22 @@ impl<'s> Parse<'s> for ast::File<'s> {
 }
 
 impl<'s> Parse<'s> for ast::Declaration<'s> {
-    // concept | rule | fragment
+    // concept | rule
     fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let first = tokens.peek();
         match first.kind {
             TokenKind::Concept => tokens.parse().map(Self::Concept),
-            TokenKind::Name(_) => Self::named(tokens),
+            TokenKind::Name(_) => tokens.parse().map(Self::Rule),
             _ => Err(tokens.expected("a declaration", first)),
         }
     }
 }
 
-impl<'s> ast::Declaration<'s> {
-    /// A rule or a fragment, which the token after the name tells apart.
-    fn named(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
+impl<'s> Parse<'s> for ast::Rule<'s> {
+    // name "on" links branch { "|" branch } ";"
+    fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let name = tokens.parse()?;
-        let next = tokens.advance();
-        match next.kind {
-            TokenKind::On => {
-                ast::Rule::after_on(name, tokens).map(Self::Rule)
-            }
-            TokenKind::Equals => ast::Fragment::after_equals(name, tokens)
-                .map(Self::Fragment),
-            _ => Err(tokens.expected("`on` or `=`", next)),
-        }
-    }
-}
-
-impl<'s> ast::Rule<'s> {
-    /// `links branch { "|" branch } ";"`
-    fn after_on(
-        name: ast::Name<'s>,
-        tokens: &mut Tokens<'s>,
-    ) -> Result<Self, CompileError> {
+        tokens.expect(TokenKind::On)?;
         let anchor = tokens.parse()?;
         let branches = tokens.separated(TokenKind::Pipe)?;
         tokens.expect(TokenKind::Semicolon)?;
@@ -70,18 +53,6 @@ impl<'s> ast::Rule<'s> {
             anchor,
             branches,
         })
-    }
-}
-
-impl<'s> ast::Fragment<'s> {
-    /// `steps ";"`
-    fn after_equals(
-        name: ast::Name<'s>,
-        tokens: &mut Tokens<'s>,
-    ) -> Result<Self, CompileError> {
-        let steps = tokens.parse()?;
-        tokens.expect(TokenKind::Semicolon)?;
-        Ok(Self { name, steps })
     }
 }
 
@@ -231,14 +202,13 @@ impl<'s> Parse<'s> for ast::Item<'s> {
 }
 
 impl<'s> Parse<'s> for ast::Atom<'s> {
-    // links end | name | "(" steps ")"
+    // links end | "(" steps ")"
     fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         let first = tokens.peek();
         match first.kind {
             TokenKind::OpenBracket | TokenKind::Upper(_) => {
                 Self::step(tokens)
             }
-            TokenKind::Name(_) => tokens.parse().map(Self::Fragment),
             TokenKind::OpenParen => Self::group(tokens),
             _ => Err(tokens.expected("a step", first)),
         }
