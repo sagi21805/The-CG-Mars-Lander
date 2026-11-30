@@ -124,7 +124,7 @@ impl<'a, 's> Translator<'a, 's> {
         Ok(Branch { path, output })
     }
 
-    /// `concept name(parameter): path;`, which must save `words`.
+    /// `concept name(parameter) { path }`, which must save `words`.
     fn concept<R: LinkRelation>(
         &self,
         concept: &ast::Concept<'s>,

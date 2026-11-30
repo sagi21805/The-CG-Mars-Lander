@@ -13,15 +13,15 @@ pub(crate) struct File<'s> {
 /// One top-level item of a rules file.
 #[derive(Debug)]
 pub(crate) enum Declaration<'s> {
-    /// `name on links: ...;`
+    /// `name on links { ... } => ...;`
     Rule(Rule<'s>),
-    /// `concept name: ...;`
+    /// `concept name(parameter) { ... }`
     Concept(Concept<'s>),
     /// `name = ...;`
     Fragment(Fragment<'s>),
 }
 
-/// A `name on links:` declaration, which builds relations.
+/// A `name on links { ... }` declaration, which builds relations.
 #[derive(Debug)]
 pub(crate) struct Rule<'s> {
     /// Unique among rules, and used in errors.
@@ -41,8 +41,8 @@ pub(crate) struct Branch<'s> {
     pub relation: Relation<'s>,
 }
 
-/// A `concept name(parameter):` declaration, which says what words make up
-/// a concept.
+/// A `concept name(parameter) { ... }` declaration, which says what words
+/// make up a concept.
 #[derive(Debug)]
 pub(crate) struct Concept<'s> {
     /// The name a relation argument uses, such as `noun`.

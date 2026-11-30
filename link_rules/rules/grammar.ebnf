@@ -3,9 +3,10 @@
    token. `on` and `concept` are reserved. *)
 
 file       = { rule | fragment | concept } ;
-rule       = name "on" links ":" branch { "|" branch } ";" ;
-branch     = path "=>" relation ;
-concept    = "concept" name "(" name ")" ":" path ";" ;
+rule       = name "on" links branch { "|" branch } ";" ;
+branch     = block "=>" relation ;
+concept    = "concept" name "(" name ")" block ;
+block      = "{" path "}" ;
 fragment   = name "=" steps ";" ;            (* no origin, continues a trip *)
 
 path       = trip { "," trip } ;             (* trips run in written order *)
@@ -41,6 +42,9 @@ digit         = "0" | ... | "9" ;
      `[word]Δ_R X` (theory.pdf, §5.1, eq. 5.1 to 5.4). `^.L` and `^.R` are
      the ends of the rule's starting link. `!` requires exactly that
      subscript.
+   - A block holds the path of a branch or a concept. Inside a path, `{`
+     starts a range quantifier instead. Links and a concept's parameter
+     take no quantifier, so a `{` after them always starts a block.
    - Trips run in written order. A list of links, and `|`, give priority to
      what is written first. Quantifiers are greedy, and postfixes apply
      left to right.

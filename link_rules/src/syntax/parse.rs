@@ -57,13 +57,12 @@ impl<'s> ast::Declaration<'s> {
 }
 
 impl<'s> ast::Rule<'s> {
-    /// `links ":" branch { "|" branch } ";"`
+    /// `links branch { "|" branch } ";"`
     fn after_on(
         name: ast::Name<'s>,
         tokens: &mut Tokens<'s>,
     ) -> Result<Self, CompileError> {
         let anchor = tokens.parse()?;
-        tokens.expect(TokenKind::Colon)?;
         let branches = tokens.separated(TokenKind::Pipe)?;
         tokens.expect(TokenKind::Semicolon)?;
         Ok(Self {
@@ -87,7 +86,7 @@ impl<'s> ast::Fragment<'s> {
 }
 
 impl<'s> Parse<'s> for ast::Concept<'s> {
-    // "concept" name "(" name ")" ":" path ";"
+    // "concept" name "(" name ")" block
     fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         // The caller has seen the keyword.
         tokens.advance();
@@ -95,9 +94,7 @@ impl<'s> Parse<'s> for ast::Concept<'s> {
         tokens.expect(TokenKind::OpenParen)?;
         let parameter = tokens.parse()?;
         tokens.expect(TokenKind::CloseParen)?;
-        tokens.expect(TokenKind::Colon)?;
-        let path = tokens.parse()?;
-        tokens.expect(TokenKind::Semicolon)?;
+        let path = ast::Path::in_braces(tokens)?;
         Ok(Self {
             name,
             parameter,
@@ -107,9 +104,9 @@ impl<'s> Parse<'s> for ast::Concept<'s> {
 }
 
 impl<'s> Parse<'s> for ast::Branch<'s> {
-    // path "=>" relation
+    // block "=>" relation
     fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
-        let path = tokens.parse()?;
+        let path = ast::Path::in_braces(tokens)?;
         tokens.expect(TokenKind::FatArrow)?;
         Ok(Self {
             path,
@@ -124,6 +121,16 @@ impl<'s> Parse<'s> for ast::Path<'s> {
         Ok(Self {
             trips: tokens.separated(TokenKind::Comma)?,
         })
+    }
+}
+
+impl<'s> ast::Path<'s> {
+    /// `block = "{" path "}"`, the walk of a branch or a concept.
+    fn in_braces(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
+        tokens.expect(TokenKind::OpenBrace)?;
+        let path = tokens.parse()?;
+        tokens.expect(TokenKind::CloseBrace)?;
+        Ok(path)
     }
 }
 
