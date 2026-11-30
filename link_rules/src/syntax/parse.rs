@@ -342,14 +342,14 @@ impl<'s> Parse<'s> for u32 {
 }
 
 impl<'s> Parse<'s> for ast::Links<'s> {
-    // link | "[" link { "," link } "]"
+    // link | "[" link { "|" link } "]"
     fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         if !tokens.take_if(TokenKind::OpenBracket) {
             return Ok(Self {
                 alternatives: vec![tokens.parse()?],
             });
         }
-        let alternatives = tokens.separated(TokenKind::Comma)?;
+        let alternatives = tokens.separated(TokenKind::Pipe)?;
         tokens.expect(TokenKind::CloseBracket)?;
         Ok(Self { alternatives })
     }

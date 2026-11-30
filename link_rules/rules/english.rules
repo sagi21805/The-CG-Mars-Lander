@@ -3,7 +3,7 @@
 // Any word of a verb's group, leftmost first, as today's `verb_group` is in
 // sentence order. `R*` reaches the right end, then `L*` tries the leftmost
 // word first and backs off rightwards.
-aux = [PP!, I!].R* -> [PP!, I!].L* ;
+aux = [PP! | I!].R* -> [PP! | I!].L* ;
 
 concept single(head) {
     @head:words
@@ -12,8 +12,8 @@ concept single(head) {
 // The verb and its auxiliaries. Eq. 5.5 follows PP and eq. 5.7 follows I.
 concept verb(head) {
     @head:words,
-    @head->[PP!, I!].L:words*,
-    @head->[PP!, I!].R:words*
+    @head->[PP! | I!].L:words*,
+    @head->[PP! | I!].R:words*
 }
 
 // The noun, its proper-noun chain (eq. 6.2) and the numbers that count it.
@@ -22,12 +22,12 @@ concept verb(head) {
 // noun, so this starts from the noun. Eq. 5.5 uses Dmcn for "million
 // dollars", and link-grammar 5.13.2 labels that link NIn.
 concept noun(head) {
-    @head:words->[G, AN, GN].L:words*,
-    (@head->[Dmcn!, NIn!].L:quantity->NN.L:quantity*)?
+    @head:words->[G | AN | GN].L:words*,
+    (@head->[Dmcn! | NIn!].L:quantity->NN.L:quantity*)?
 }
 
 // girl -S- eats. §4.4 step 2, eq. 5.5, eq. 6.2.
-subject on [Ss, Sp] {
+subject on [Ss | Sp] {
     ^.L:subj,
     ^.R:v
 } => Agent(noun(subj), verb(v)) ;
@@ -68,17 +68,17 @@ preposition on MVp {
 // The subject may link to any word of the verb group.
 svo on O {
     ^.R:obj,
-    ^.L:v->aux->[Ss, Sp].L:subj
+    ^.L:v->aux->[Ss | Sp].L:subj
 } => Svo(noun(subj), verb(v), noun(obj)) ;
 
 // football -Ss- ceased -TO- to -I- exist. Eq. 6.3.
-infinitive_svo on [Ss, Sp] {
+infinitive_svo on [Ss | Sp] {
     ^.L:subj,
     ^.R:v->TO.R->I.R:obj
 } => Svo(noun(subj), verb(v), verb(obj)) ;
 
 // he -Ss- began -Pg- singing. Eq. 6.4.
-participle_svo on [Ss, Sp] {
+participle_svo on [Ss | Sp] {
     ^.L:subj,
     ^.R:v->Pg.R:obj
 } => Svo(noun(subj), verb(v), verb(obj)) ;
@@ -90,7 +90,7 @@ sub_svo on Bs {
 } => SubSvo(noun(subj), verb(v), noun(obj)) ;
 
 // Hungary -YS- 's -D- business. Eq. 5.8. YP follows a plural.
-possessive on [YS, YP] {
+possessive on [YS | YP] {
     ^.L:owner,
     ^.R->D.R:owned
 } => Possessive(noun(owner), noun(owned)) ;
@@ -116,6 +116,6 @@ noun_modifier on AN {
 
 // was -Osm- owner -Mf- of -Js- Fox. Eq. 6.9. §6.4 writes Ost and Opt, and
 // link-grammar 5.13.2 labels these Osm, Oum and Opt. "of" is Mf.
-object_of_object on [Ost, Opt, Osm, Oum] {
-    ^.R:obj->[Mp, Mf].R->J.R:owner
+object_of_object on [Ost | Opt | Osm | Oum] {
+    ^.R:obj->[Mp | Mf].R->J.R:owner
 } => ObjectOfObject(noun(obj), noun(owner)) ;

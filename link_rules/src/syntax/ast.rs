@@ -170,7 +170,7 @@ pub(crate) struct Quantifier {
     pub max: Option<u32>,
 }
 
-/// One link or a `[a, b]` list, in an anchor or a step.
+/// One link or a `[A | B]` list, in an anchor or a step.
 #[derive(Debug)]
 pub(crate) struct Links<'s> {
     /// The links that may match, in priority order. Never empty.

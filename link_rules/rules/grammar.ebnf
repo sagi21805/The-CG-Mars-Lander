@@ -21,7 +21,7 @@ atom       = links end | name | "(" steps ")" ;
 postfix    = quantifier | ":" name ;
 end        = ".L" | ".R" ;
 
-links      = link | "[" link { "," link } "]" ;   (* list order is priority *)
+links      = link | "[" link { "|" link } "]" ;   (* list order is priority *)
 link       = upper { upper } { lower | digit | "*" } [ "!" ] ;
 quantifier = "?" | "*" | "+"                      (* greedy *)
            | "{" number [ "," [ number ] ] "}" ;
