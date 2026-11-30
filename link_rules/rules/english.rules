@@ -5,22 +5,22 @@
 // word first and backs off rightwards.
 aux = [PP!, I!].R* -> [PP!, I!].L* ;
 
-concept single: @start:words ;
+concept single(head): @head:words ;
 
 // The verb and its auxiliaries. Eq. 5.5 follows PP and eq. 5.7 follows I.
-concept verb:
-    @start:words,
-    @start->[PP!, I!].L:words*,
-    @start->[PP!, I!].R:words* ;
+concept verb(head):
+    @head:words,
+    @head->[PP!, I!].L:words*,
+    @head->[PP!, I!].R:words* ;
 
 // The noun, its proper-noun chain (eq. 6.2) and the numbers that count it.
 // Fuchs counts only objects, and §6.12 item 10 asks for every noun. Eq. 5.5
 // starts the count from O.L, which is the verb, but Dmcn joins a number to a
 // noun, so this starts from the noun. Eq. 5.5 uses Dmcn for "million
 // dollars", and link-grammar 5.13.2 labels that link NIn.
-concept noun:
-    @start:words->[G, AN, GN].L:words*,
-    (@start->[Dmcn!, NIn!].L:quantity->NN.L:quantity*)? ;
+concept noun(head):
+    @head:words->[G, AN, GN].L:words*,
+    (@head->[Dmcn!, NIn!].L:quantity->NN.L:quantity*)? ;
 
 // girl -S- eats. §4.4 step 2, eq. 5.5, eq. 6.2.
 subject on [Ss, Sp]: ^.L:subj, ^.R:v => Agent(noun(subj), verb(v)) ;

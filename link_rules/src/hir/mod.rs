@@ -22,13 +22,13 @@ pub(crate) struct Slot(
 );
 
 impl Slot {
-    /// A concept's input word.
-    pub(crate) const START: Self = Self(0);
+    /// A concept's parameter, the word its caller passes.
+    pub(crate) const PARAMETER: Self = Self(0);
     /// The words that name a concept.
     pub(crate) const WORDS: Self = Self(1);
     /// The words that count a concept. Empty when it saves none.
     pub(crate) const QUANTITY: Self = Self(2);
-    /// How many slots a concept has, from `START` to `QUANTITY`.
+    /// How many slots a concept has, from `PARAMETER` to `QUANTITY`.
     pub(crate) const CONCEPT_SLOTS: u16 = 3;
 
     /// The position among the captures.
@@ -93,7 +93,7 @@ pub(crate) enum Origin {
 pub(crate) struct RuleSet<R: LinkRelation> {
     /// The rules in file order, which orders the output.
     pub rules: Vec<Rule<R>>,
-    /// Each concept's walk from [`Slot::START`], indexed by
+    /// Each concept's walk from [`Slot::PARAMETER`], indexed by
     /// [`ConceptIndex`].
     pub concepts: Vec<Hir<R>>,
 }

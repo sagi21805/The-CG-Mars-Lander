@@ -87,15 +87,22 @@ impl<'s> ast::Fragment<'s> {
 }
 
 impl<'s> Parse<'s> for ast::Concept<'s> {
-    // "concept" name ":" path ";"
+    // "concept" name "(" name ")" ":" path ";"
     fn parse(tokens: &mut Tokens<'s>) -> Result<Self, CompileError> {
         // The caller has seen the keyword.
         tokens.advance();
         let name = tokens.parse()?;
+        tokens.expect(TokenKind::OpenParen)?;
+        let parameter = tokens.parse()?;
+        tokens.expect(TokenKind::CloseParen)?;
         tokens.expect(TokenKind::Colon)?;
         let path = tokens.parse()?;
         tokens.expect(TokenKind::Semicolon)?;
-        Ok(Self { name, path })
+        Ok(Self {
+            name,
+            parameter,
+            path,
+        })
     }
 }
 

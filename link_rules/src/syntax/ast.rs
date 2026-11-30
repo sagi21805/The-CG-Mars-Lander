@@ -41,12 +41,15 @@ pub(crate) struct Branch<'s> {
     pub relation: Relation<'s>,
 }
 
-/// A `concept name:` declaration, which says what words make up a concept.
+/// A `concept name(parameter):` declaration, which says what words make up
+/// a concept.
 #[derive(Debug)]
 pub(crate) struct Concept<'s> {
     /// The name a relation argument uses, such as `noun`.
     pub name: Name<'s>,
-    /// The walk from `start` that saves `words` and `quantity`.
+    /// The name of the word the caller passes, such as `head`.
+    pub parameter: Name<'s>,
+    /// The walk from `parameter` that saves `words` and `quantity`.
     pub path: Path<'s>,
 }
 

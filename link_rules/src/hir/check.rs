@@ -11,7 +11,7 @@ use super::{Hir, Origin, Slot};
 pub(super) struct Saved(BTreeSet<Slot>);
 
 impl Saved {
-    /// Only `slot` saved, as a concept starts with `start`.
+    /// Only `slot` saved, as a concept starts with its parameter.
     pub(super) fn of(slot: Slot) -> Self { Self(BTreeSet::from([slot])) }
 
     /// Whether every way here has saved `slot`.

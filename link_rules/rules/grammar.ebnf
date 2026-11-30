@@ -5,7 +5,7 @@
 file       = { rule | fragment | concept } ;
 rule       = name "on" links ":" branch { "|" branch } ";" ;
 branch     = path "=>" relation ;
-concept    = "concept" name ":" path ";" ;
+concept    = "concept" name "(" name ")" ":" path ";" ;
 fragment   = name "=" steps ";" ;            (* no origin, continues a trip *)
 
 path       = trip { "," trip } ;             (* trips run in written order *)
@@ -46,7 +46,8 @@ digit         = "0" | ... | "9" ;
      left to right.
    - A saved name holds every word saved to it. `@name` and `concept(name)`
      use the last one. A concept's `words` and `quantity` take all of them,
-     once each, in sentence order. A concept's input word is `start`.
+     once each, in sentence order. A concept's input word is its
+     parameter.
    - A starting link gives at most one relation, from the first path that
      matches. A concept uses its first match. When one of a relation's
      concepts doesn't match, the walk backtracks to the next path.
@@ -55,4 +56,5 @@ digit         = "0" | ... | "9" ;
    - Errors. An unknown link, fragment, concept or relation. Two
      declarations with one name. A wrong argument count. A name used on a
      path before it is saved. A concept that may not save `words`, names
-     anything but `start`, `words` and `quantity`, or uses `^`. *)
+     anything but its parameter, `words` and `quantity`, calls its
+     parameter `words` or `quantity`, or uses `^`. *)

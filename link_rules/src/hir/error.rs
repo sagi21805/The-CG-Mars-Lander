@@ -35,12 +35,18 @@ pub(crate) enum HirErrorKind {
     /// The concept can finish without saving `words`.
     #[error("the concept `{0}` may not save `words`")]
     ConceptWithoutWords(String),
-    /// A concept names something other than `start`, `words` and
+    /// A concept names something other than its parameter, `words` and
     /// `quantity`.
     #[error(
-        "a concept names only `start`, `words` and `quantity`, not `{0}`"
+        "a concept names only `{parameter}`, `words` and `quantity`, not \
+         `{name}`"
     )]
-    UnknownConceptName(String),
+    UnknownConceptName {
+        /// The name as written.
+        name: String,
+        /// The concept's parameter.
+        parameter: String,
+    },
     /// A concept starts a trip from `^`, which only rules have.
     #[error("a concept has no starting link, so it can't use `^`")]
     AnchorInConcept,

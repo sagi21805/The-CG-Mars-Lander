@@ -108,17 +108,17 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
     }
 
     /// The first match of the concept at `index`, walking from the word
-    /// `start`.
+    /// `parameter`.
     fn concept(
         &self,
         index: ConceptIndex,
-        start: usize,
+        parameter: usize,
     ) -> Option<Concept<'l, L>> {
         let mut captures = Captures::new(Slot::CONCEPT_SLOTS);
-        captures.save(Slot::START, start);
+        captures.save(Slot::PARAMETER, parameter);
         let at = Position::new(
             self.program.concept_start(index),
-            start,
+            parameter,
             captures,
         );
         let ControlFlow::Break(Ending::Concept(captures)) =

@@ -16,10 +16,6 @@ use crate::error::{CompileError, Position};
 use crate::link_pattern::LinkPattern;
 use crate::syntax::ast;
 
-/// The names a concept may save, indexed by [`Slot::START`],
-/// [`Slot::WORDS`] and [`Slot::QUANTITY`].
-const CONCEPT_NAMES: [&str; 3] = ["start", "words", "quantity"];
-
 /// The file's declarations by name, shared by every translation.
 pub(crate) struct Translator<'a, 's> {
     /// The whole file, for error positions.
@@ -128,14 +124,24 @@ impl<'a, 's> Translator<'a, 's> {
         Ok(Branch { path, output })
     }
 
-    /// `concept name: path;`, which must save `words`.
+    /// `concept name(parameter): path;`, which must save `words`.
     fn concept<R: LinkRelation>(
         &self,
         concept: &ast::Concept<'s>,
     ) -> Result<Hir<R>, CompileError> {
-        let mut scope = Scope::new(self, Names::Concept);
+        let parameter = concept.parameter;
+        // `concept noun(words)` would make the input and the output one
+        // name.
+        if matches!(parameter.text, "words" | "quantity") {
+            return Err(self.error(
+                parameter.span,
+                HirErrorKind::DuplicateName(parameter.text.to_owned()),
+            ));
+        }
+        let mut scope = Scope::new(self, Names::concept(parameter.text));
         let path = scope.path(&concept.path)?;
-        let saved = scope.saved_after(&path, Saved::of(Slot::START))?;
+        let saved =
+            scope.saved_after(&path, Saved::of(Slot::PARAMETER))?;
         if !saved.contains(Slot::WORDS) {
             return Err(self.error(
                 concept.name.span,
@@ -297,7 +303,7 @@ impl<'t, 'a, 's> Scope<'t, 'a, 's> {
         match origin {
             ast::Origin::Anchor { end, span } => match self.names {
                 Names::Branch(_) => Ok(Origin::Anchor(end)),
-                Names::Concept => Err(self
+                Names::Concept(_) => Err(self
                     .translator
                     .error(span, HirErrorKind::AnchorInConcept)),
             },
@@ -473,7 +479,10 @@ impl<'t, 'a, 's> Scope<'t, 'a, 's> {
         self.names.slot(name.text).ok_or_else(|| {
             self.translator.error(
                 name.span,
-                HirErrorKind::UnknownConceptName(name.text.to_owned()),
+                HirErrorKind::UnknownConceptName {
+                    name: name.text.to_owned(),
+                    parameter: self.names.name(Slot::PARAMETER).to_owned(),
+                },
             )
         })
     }
@@ -492,12 +501,18 @@ enum Names<'s> {
     /// A branch's, numbered as they are first seen. A name's index is its
     /// [`Slot`].
     Branch(Vec<&'s str>),
-    /// A concept's, which are only [`CONCEPT_NAMES`]. A concept also has
-    /// no `^`.
-    Concept,
+    /// A concept's parameter, `words` and `quantity`, indexed by
+    /// [`Slot::PARAMETER`], [`Slot::WORDS`] and [`Slot::QUANTITY`]. A
+    /// concept also has no `^`.
+    Concept([&'s str; 3]),
 }
 
 impl<'s> Names<'s> {
+    /// A concept's names, with `parameter` in its slot.
+    fn concept(parameter: &'s str) -> Self {
+        Self::Concept([parameter, "words", "quantity"])
+    }
+
     /// The slot of `name`, numbering a new branch name, or `None` for a
     /// name a concept can't have.
     fn slot(&mut self, name: &'s str) -> Option<Slot> {
@@ -512,7 +527,7 @@ impl<'s> Names<'s> {
                     });
                 Some(Slot::new(index))
             }
-            Self::Concept => CONCEPT_NAMES
+            Self::Concept(names) => names
                 .iter()
                 .position(|known| *known == name)
                 .map(Slot::new),
@@ -523,7 +538,7 @@ impl<'s> Names<'s> {
     fn name(&self, slot: Slot) -> &'s str {
         match self {
             Self::Branch(names) => names[slot.index()],
-            Self::Concept => CONCEPT_NAMES[slot.index()],
+            Self::Concept(names) => names[slot.index()],
         }
     }
 
@@ -531,7 +546,7 @@ impl<'s> Names<'s> {
     fn count(&self) -> u16 {
         match self {
             Self::Branch(names) => Slot::new(names.len()).0,
-            Self::Concept => Slot::CONCEPT_SLOTS,
+            Self::Concept(_) => Slot::CONCEPT_SLOTS,
         }
     }
 }
