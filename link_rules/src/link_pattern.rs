@@ -1,4 +1,3 @@
-use extend::ext;
 use link_grammar::english::Relation;
 use link_grammar::{LinkLabel, LinkRelation, Subscript};
 
@@ -21,7 +20,7 @@ enum Matching {
 }
 
 /// The most positions a link-grammar subscript has.
-const SUBSCRIPT_POSITIONS: usize = 9;
+pub(crate) const SUBSCRIPT_POSITIONS: usize = 9;
 
 impl<R: LinkRelation> LinkPattern<R> {
     /// The pattern for `relation` with at least the letters of
@@ -67,14 +66,5 @@ impl<R: LinkRelation> LinkPattern<R> {
                 subscript.get(position) == Some(letter)
             })
         })
-    }
-}
-
-/// Alternative patterns, any one of which may match.
-#[ext(name = AnyPattern)]
-pub(crate) impl<R: LinkRelation> [LinkPattern<R>] {
-    /// Whether any of the patterns matches `label`.
-    fn matches_any(&self, label: LinkLabel<R>) -> bool {
-        self.iter().any(|pattern| pattern.matches(label))
     }
 }

@@ -18,7 +18,7 @@ concept verb(head) {
 // dollars", and link-grammar 5.13.2 labels that link NIn.
 concept noun(head) {
     @head:words->[G | AN | GN].L:words*,
-    (@head->[Dmcn! | NIn!].L:quantity->NN.L:quantity*)?
+    @head->([Dmcn! | NIn!].L:quantity->NN.L:quantity*)?
 }
 
 // +Ds**c+-Ss*s-+--Ou--+

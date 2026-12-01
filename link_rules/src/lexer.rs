@@ -1,9 +1,6 @@
 //! Cuts a rules file into tokens, skipping whitespace and `//` comments.
 
-use std::range::Range;
-
-use super::error::SyntaxErrorKind;
-use crate::error::{CompileError, Position};
+use crate::error::{CompileError, ErrorKind};
 
 /// Each punctuation mark and its text.
 const PUNCTUATION: &[(&str, TokenKind<'static>)] = &[
@@ -30,7 +27,7 @@ const PUNCTUATION: &[(&str, TokenKind<'static>)] = &[
 
 /// One word or punctuation mark of the grammar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TokenKind<'s> {
+pub(crate) enum TokenKind<'s> {
     /// A lowercase word, such as `head`, that isn't a keyword.
     Name(&'s str),
     /// An uppercase word with its subscript and `!`, such as `MVp` or
@@ -86,7 +83,7 @@ pub(super) enum TokenKind<'s> {
 
 impl TokenKind<'static> {
     /// How a punctuation mark is written.
-    pub(super) fn text(self) -> &'static str {
+    pub(crate) fn text(self) -> &'static str {
         PUNCTUATION
             .iter()
             .find_map(|&(text, kind)| (kind == self).then_some(text))
@@ -96,15 +93,15 @@ impl TokenKind<'static> {
 
 /// A token and where it is.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Token<'s> {
+pub(crate) struct Token<'s> {
     /// What was read.
     pub kind: TokenKind<'s>,
-    /// Its byte range, for errors and the AST's spans.
-    pub span: Range<usize>,
+    /// The byte where it starts, for errors.
+    pub at: usize,
 }
 
 /// Reads the tokens of a source from left to right.
-pub(super) struct Lexer<'s> {
+pub(crate) struct Lexer<'s> {
     /// The whole file, which tokens borrow.
     source: &'s str,
     /// The byte where the unread text starts.
@@ -113,12 +110,12 @@ pub(super) struct Lexer<'s> {
 
 impl<'s> Lexer<'s> {
     /// A lexer at the start of `source`.
-    pub(super) fn new(source: &'s str) -> Self {
+    pub(crate) fn new(source: &'s str) -> Self {
         Self { source, offset: 0 }
     }
 
     /// Every token of the source. The last one is `TokenKind::End`.
-    pub(super) fn tokens(
+    pub(crate) fn tokens(
         mut self,
     ) -> Result<Vec<Token<'s>>, CompileError> {
         let mut tokens = Vec::new();
@@ -142,19 +139,14 @@ impl<'s> Lexer<'s> {
             Some('0'..='9') => number(rest),
             Some(first) => punctuation(rest).ok_or_else(|| {
                 CompileError::new(
-                    Position::at(self.source, start),
-                    SyntaxErrorKind::UnknownCharacter(first),
+                    self.source,
+                    start,
+                    ErrorKind::UnknownCharacter(first),
                 )
             })?,
         };
         self.offset = start + length;
-        Ok(Token {
-            kind,
-            span: Range {
-                start,
-                end: self.offset,
-            },
-        })
+        Ok(Token { kind, at: start })
     }
 }
 

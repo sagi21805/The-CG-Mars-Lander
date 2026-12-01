@@ -1,4 +1,4 @@
-//! The program every rule and concept compiles into. It is a Thompson NFA
+//! The program every rule compiles into. It is a Thompson NFA
 //! written as instructions for a backtracking VM, the way Russ Cox's
 //! "Regular Expression Matching: the Virtual Machine Approach" writes one.
 //! An instruction runs, then the next one does, unless it is a `Split`,
@@ -7,12 +7,9 @@
 use link_grammar::LinkRelation;
 
 use crate::error::CompileError;
-use crate::hir::{
-    ConceptIndex, Hir, Origin, Output, Rule, RuleSet, Slot, Translator,
-};
+use crate::hir::{End, Hir, Origin, Output, Quantifier, Rule, Slot};
 use crate::link_pattern::LinkPattern;
-use crate::syntax::ast::End;
-use crate::syntax::parse;
+use crate::parser::parse;
 
 /// One instruction of the program.
 ///
@@ -35,11 +32,8 @@ pub(crate) enum Instruction<R: LinkRelation> {
     Split(Vec<InstructionId>),
     /// Continues at another instruction.
     Jmp(InstructionId),
-    /// A branch's walk succeeded.
+    /// A branch's walk succeeded, its concepts' walks included.
     Match(BranchId),
-    /// A concept's walk succeeded. Its words are in the fixed slots, so
-    /// there is nothing to look up.
-    Accept,
 }
 
 /// A position in [`Program`]'s instructions.
@@ -69,14 +63,12 @@ pub(crate) struct BranchId(u32);
 /// ```
 #[derive(Debug)]
 pub struct Program<R: LinkRelation> {
-    /// Every rule and concept, one after the other.
+    /// Every rule, one after the other.
     instructions: Vec<Instruction<R>>,
     /// Where each rule begins, in file order.
     pub(crate) rules: Vec<RuleEntry<R>>,
     /// What each branch builds, indexed by [`BranchId`].
     outputs: Vec<Output>,
-    /// Where each concept begins, indexed by [`ConceptIndex`].
-    concepts: Vec<InstructionId>,
 }
 
 /// What the matcher needs to try one rule.
@@ -94,8 +86,7 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
 impl<R: LinkRelation> Program<R> {
     /// The program for the rules in `source`, or the first error in them.
     pub fn compile(source: &str) -> Result<Self, CompileError> {
-        let file = parse(source)?;
-        let rules = Translator::new(source, &file)?.rule_set()?;
+        let rules = parse(source)?;
         // An optimisation pass would go here, between compiling the
         // instructions and building the program.
         Ok(Compiler::default().program(rules))
@@ -112,14 +103,6 @@ impl<R: LinkRelation> Program<R> {
     /// What the branch `id` builds.
     pub(crate) fn output(&self, id: BranchId) -> &Output {
         &self.outputs[usize::try_from(id.0).expect("a `u32` fits")]
-    }
-
-    /// Where the concept at `index` begins.
-    pub(crate) fn concept_start(
-        &self,
-        index: ConceptIndex,
-    ) -> InstructionId {
-        self.concepts[usize::from(index.0)]
     }
 }
 
@@ -142,29 +125,15 @@ impl<R: LinkRelation> Default for Compiler<R> {
 }
 
 impl<R: LinkRelation> Compiler<R> {
-    /// The program of `rule_set`. Every concept ends at an `Accept`, and
-    /// every branch at its own `Match`.
-    fn program(mut self, rule_set: RuleSet<R>) -> Program<R> {
-        let concepts = rule_set
-            .concepts
-            .iter()
-            .map(|concept| {
-                let start = self.next_id();
-                self.emit(concept);
-                self.push(Instruction::Accept);
-                start
-            })
-            .collect();
-        let rules = rule_set
-            .rules
-            .into_iter()
-            .map(|rule| self.rule(rule))
-            .collect();
+    /// The program of `rules`, in file order. Every branch ends at its
+    /// own `Match`.
+    fn program(mut self, rules: Vec<Rule<R>>) -> Program<R> {
+        let rules =
+            rules.into_iter().map(|rule| self.rule(rule)).collect();
         Program {
             instructions: self.instructions,
             rules,
             outputs: self.outputs,
-            concepts,
         }
     }
 
@@ -221,7 +190,10 @@ impl<R: LinkRelation> Compiler<R> {
                 parts.iter().for_each(|part| self.emit(part));
             }
             Hir::Choice(alternatives) => self.choice(alternatives),
-            Hir::Repeat { item, min, max } => {
+            Hir::Repeat {
+                item,
+                quantifier: Quantifier { min, max },
+            } => {
                 (0..*min).for_each(|_| self.emit(item));
                 match max {
                     None => self.star(item),

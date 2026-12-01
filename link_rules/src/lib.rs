@@ -4,9 +4,11 @@ mod english;
 mod error;
 mod hir;
 mod language_rules;
+mod lexer;
 mod link_pattern;
 mod nfa;
-mod syntax;
+mod parser;
+mod scope;
 mod vm;
 
 pub use error::CompileError;

@@ -4,17 +4,15 @@
 //! relation.
 
 use std::collections::BTreeSet;
-use std::ops::ControlFlow;
 
 use conceptual_graphs::{Concept, Context, FoundRelation};
 use link_grammar::{Language, Link, LinkRelation, Linkage, Word};
 
-use crate::hir::{ConceptIndex, Origin, Slot};
-use crate::link_pattern::{AnyPattern, LinkPattern};
+use crate::hir::{ConceptSlots, End, Origin, Slot};
+use crate::link_pattern::LinkPattern;
 use crate::nfa::{
     BranchId, Instruction, InstructionId, Program, RuleEntry,
 };
-use crate::syntax::ast::End;
 
 impl<R: LinkRelation> Program<R> {
     /// The relations the rules find in `linkage`, grouped by rule in file
@@ -59,7 +57,11 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
             .flat_map(|rule| {
                 self.links
                     .iter()
-                    .filter(|link| rule.anchor.matches_any(link.label()))
+                    .filter(|link| {
+                        rule.anchor
+                            .iter()
+                            .any(|pattern| pattern.matches(link.label()))
+                    })
                     .filter_map(|link| self.rule_relation(rule, *link))
             })
             .collect()
@@ -78,61 +80,33 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
             word: link.left,
             captures: Captures::new(rule.slots),
         };
-        let ControlFlow::Break(Ending::Relation(relation)) =
-            Walk::new(self, Some(link)).run(start)
-        else {
-            return None;
-        };
-        Some(relation)
+        let matched = Walk::new(self, link).run(start)?;
+        Some(self.relation(&matched))
     }
 
-    /// The relation that the branch `id` builds from `captures`, or `None`
-    /// when one of its concepts fails to match.
-    fn relation(
-        &self,
-        id: BranchId,
-        captures: &Captures,
-    ) -> Option<FoundRelation<'l, L>> {
-        let output = self.program.output(id);
+    /// The relation that a matched branch builds from its captures.
+    fn relation(&self, matched: &BranchMatch) -> FoundRelation<'l, L> {
+        let output = self.program.output(matched.branch);
         let concepts = output
             .arguments
             .iter()
-            .map(|&(concept, slot)| {
-                let start = captures
-                    .last(slot)
-                    .expect("translation checked that the word is saved");
-                self.concept(concept, start)
-            })
-            .collect::<Option<Vec<_>>>()?;
-        Some(output.kind.join(concepts))
+            .map(|slots| self.concept(*slots, &matched.captures));
+        output.kind.join(concepts)
     }
 
-    /// The first match of the concept at `index`, walking from the word
-    /// `parameter`.
+    /// The concept whose inlined walk saved its words to `slots`.
     fn concept(
         &self,
-        index: ConceptIndex,
-        parameter: usize,
-    ) -> Option<Concept<'l, L>> {
-        let mut captures = Captures::new(Slot::CONCEPT_SLOTS);
-        captures.save(Slot::PARAMETER, parameter);
-        let at = Position {
-            pc: self.program.concept_start(index),
-            word: parameter,
-            captures,
-        };
-        let ControlFlow::Break(Ending::Concept(captures)) =
-            Walk::new(self, None).run(at)
-        else {
-            return None;
-        };
-        Some(Concept {
-            words: self.words_in(&captures, Slot::WORDS),
+        slots: ConceptSlots,
+        captures: &Captures,
+    ) -> Concept<'l, L> {
+        Concept {
+            words: self.words_in(captures, slots.words),
             context: Context {
-                quantity: self.words_in(&captures, Slot::QUANTITY),
+                quantity: self.words_in(captures, slots.quantity),
                 ..Context::default()
             },
-        })
+        }
     }
 
     /// The words saved to `slot`, in sentence order.
@@ -166,32 +140,27 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
     }
 }
 
-/// One walk from one starting link or concept word.
+/// One walk from one starting link.
 struct Walk<'m, 'p, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'p, 'l, L>,
-    /// The starting link, for `^.L` and `^.R`. A concept's walk has none,
-    /// and translation checks that it never uses `^`.
-    anchor: Option<Link<'l, L>>,
+    /// The starting link, for `^.L` and `^.R`.
+    anchor: Link<'l, L>,
     /// The splits on the current path, for the cycle guard.
     splits: Vec<Position>,
 }
 
-/// Where a walk stopped. A branch's walk only reaches `Match` and a
-/// concept's only `Accept`, so each caller expects one variant.
-enum Ending<'l, L: Language> {
-    /// A branch matched, and so did the concepts of its relation.
-    Relation(FoundRelation<'l, L>),
-    /// A concept matched, with its words in the fixed slots.
-    Concept(Captures),
+/// The branch a walk reached, and what its path saved.
+struct BranchMatch {
+    /// Which branch matched.
+    branch: BranchId,
+    /// The words its path saved, its concepts' included.
+    captures: Captures,
 }
 
 impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
     /// A walk over `matcher`'s linkage from `anchor`.
-    fn new(
-        matcher: &'m Matcher<'p, 'l, L>,
-        anchor: Option<Link<'l, L>>,
-    ) -> Self {
+    fn new(matcher: &'m Matcher<'p, 'l, L>, anchor: Link<'l, L>) -> Self {
         Self {
             matcher,
             anchor,
@@ -199,12 +168,12 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         }
     }
 
-    /// Breaks with the first ending reached from `at`, or continues when
-    /// no path from it ends.
-    fn run(&mut self, mut at: Position) -> ControlFlow<Ending<'l, L>> {
-        let matcher = self.matcher;
+    /// The first branch that matches from `at`, trying alternatives in
+    /// priority order.
+    fn run(&mut self, mut at: Position) -> Option<BranchMatch> {
+        let program = self.matcher.program;
         loop {
-            match matcher.program.instruction(at.pc) {
+            match program.instruction(at.pc) {
                 Instruction::Origin(origin) => {
                     at.word = self.origin_word(*origin, &at.captures);
                     at.pc = at.pc.next();
@@ -220,20 +189,11 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
                 Instruction::Split(targets) => {
                     return self.split(at, targets);
                 }
-                // A relation whose concept fails backtracks, as a failed
-                // lookahead does, so a later path may still match.
-                Instruction::Match(id) => {
-                    return match matcher.relation(*id, &at.captures) {
-                        Some(relation) => {
-                            ControlFlow::Break(Ending::Relation(relation))
-                        }
-                        None => ControlFlow::Continue(()),
-                    };
-                }
-                Instruction::Accept => {
-                    return ControlFlow::Break(Ending::Concept(
-                        at.captures,
-                    ));
+                Instruction::Match(branch) => {
+                    return Some(BranchMatch {
+                        branch: *branch,
+                        captures: at.captures,
+                    });
                 }
             }
         }
@@ -246,9 +206,9 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         at: &Position,
         pattern: LinkPattern<L::Relation>,
         end: End,
-    ) -> ControlFlow<Ending<'l, L>> {
+    ) -> Option<BranchMatch> {
         let matcher = self.matcher;
-        matcher.reached(at.word, pattern, end).try_for_each(|word| {
+        matcher.reached(at.word, pattern, end).find_map(|word| {
             self.run(Position {
                 pc: at.pc.next(),
                 word,
@@ -264,33 +224,26 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         &mut self,
         at: Position,
         targets: &[InstructionId],
-    ) -> ControlFlow<Ending<'l, L>> {
+    ) -> Option<BranchMatch> {
         if self.splits.contains(&at) {
-            return ControlFlow::Continue(());
+            return None;
         }
         self.splits.push(at.clone());
-        let flow = targets
+        let matched = targets
             .iter()
-            .try_for_each(|&pc| self.run(Position { pc, ..at.clone() }));
+            .find_map(|&pc| self.run(Position { pc, ..at.clone() }));
         self.splits.pop();
-        flow
+        matched
     }
 
     /// The word `origin` goes to.
     fn origin_word(&self, origin: Origin, captures: &Captures) -> usize {
         match origin {
-            Origin::Anchor(end) => {
-                let link = self
-                    .anchor
-                    .expect("translation keeps `^` out of concepts");
-                match end {
-                    End::Left => link.left,
-                    End::Right => link.right,
-                }
-            }
+            Origin::Anchor(End::Left) => self.anchor.left,
+            Origin::Anchor(End::Right) => self.anchor.right,
             Origin::Saved(slot) => captures
                 .last(slot)
-                .expect("translation checked that the name is saved"),
+                .expect("the parser checked that the name is saved"),
         }
     }
 }
@@ -306,7 +259,7 @@ struct Position {
     captures: Captures,
 }
 
-/// Every name of one branch or concept along one path.
+/// Every name of one branch along one path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Captures(
     /// One capture per name, indexed by [`Slot`].
@@ -326,7 +279,7 @@ impl Captures {
         capture.last = Some(word);
     }
 
-    /// The latest word saved to `slot`, for `@name` and `concept(name)`.
+    /// The latest word saved to `slot`, for `@name`.
     fn last(&self, slot: Slot) -> Option<usize> {
         self.0[slot.index()].last
     }
