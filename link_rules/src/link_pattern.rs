@@ -1,6 +1,9 @@
 use link_grammar::english::Relation;
 use link_grammar::{LinkLabel, LinkRelation, Subscript};
 
+/// The most positions a link-grammar subscript has.
+pub(crate) const SUBSCRIPT_POSITIONS: usize = 9;
+
 /// A link label that a rule looks for, such as `MVp`. `NIn` is
 /// `LinkPattern::at_least(Relation::NI, "n")`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,18 +12,6 @@ pub(crate) struct LinkPattern<R: LinkRelation = Relation> {
     subscript: Subscript,
     matching: Matching,
 }
-
-/// How a pattern compares its subscript with a label's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Matching {
-    /// The label has every letter of the pattern, and may have more.
-    AtLeast,
-    /// The label has the pattern's letters and no others.
-    Exact,
-}
-
-/// The most positions a link-grammar subscript has.
-pub(crate) const SUBSCRIPT_POSITIONS: usize = 9;
 
 impl<R: LinkRelation> LinkPattern<R> {
     /// The pattern for `relation` with at least the letters of
@@ -67,4 +58,13 @@ impl<R: LinkRelation> LinkPattern<R> {
             })
         })
     }
+}
+
+/// How a pattern compares its subscript with a label's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Matching {
+    /// The label has every letter of the pattern, and may have more.
+    AtLeast,
+    /// The label has the pattern's letters and no others.
+    Exact,
 }

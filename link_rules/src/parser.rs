@@ -53,6 +53,67 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
         })
     }
 
+    /// The next token, left unread.
+    fn peek(&self) -> Token<'s> { self.tokens[self.next] }
+
+    /// Reads the next token. Not named `next`, which Clippy keeps for
+    /// iterators.
+    fn advance(&mut self) -> Token<'s> {
+        let token = self.peek();
+        if token.kind != TokenKind::End {
+            self.next += 1;
+        }
+        token
+    }
+
+    /// Reads a token of `kind` if it comes next.
+    fn eat(&mut self, kind: TokenKind<'static>) -> bool {
+        let found = self.peek().kind == kind;
+        if found {
+            self.advance();
+        }
+        found
+    }
+
+    /// Reads the token `kind`, or fails with ``expected `;` ``.
+    fn expect(
+        &mut self,
+        kind: TokenKind<'static>,
+    ) -> Result<(), CompileError> {
+        if self.eat(kind) {
+            return Ok(());
+        }
+        Err(self
+            .error(self.peek().at, ErrorKind::ExpectedMark(kind.text())))
+    }
+
+    /// One or more of what `item` reads, with `separator` between them.
+    fn separated<T>(
+        &mut self,
+        separator: TokenKind<'static>,
+        item: fn(&mut Self) -> Result<T, CompileError>,
+    ) -> Result<Vec<T>, CompileError> {
+        let mut items = vec![item(self)?];
+        while self.eat(separator) {
+            items.push(item(self)?);
+        }
+        Ok(items)
+    }
+
+    /// "expected {what}" at `found`.
+    fn expected(
+        &self,
+        what: &'static str,
+        found: Token<'s>,
+    ) -> CompileError {
+        self.error(found.at, ErrorKind::Expected(what))
+    }
+
+    /// The error `kind` at the byte `at`.
+    fn error(&self, at: usize, kind: ErrorKind) -> CompileError {
+        CompileError::new(self.source, at, kind)
+    }
+
     /// `{ concept | rule }`
     fn file(mut self) -> Result<Vec<Rule<R>>, CompileError> {
         let mut rules = Vec::new();
@@ -237,50 +298,6 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
         }
     }
 
-    /// `"?" | "*" | "+" | range`, if one comes next.
-    fn quantifier(&mut self) -> Result<Option<Quantifier>, CompileError> {
-        let (min, max) = match self.peek().kind {
-            TokenKind::Question => (0, Some(1)),
-            TokenKind::Star => (0, None),
-            TokenKind::Plus => (1, None),
-            TokenKind::OpenBrace => return self.range().map(Some),
-            _ => return Ok(None),
-        };
-        self.advance();
-        Ok(Some(Quantifier { min, max }))
-    }
-
-    /// `"{" number [ "," [ number ] ] "}"`
-    ///
-    /// `{2} -> 2 to 2`, `{2,} -> 2 or more`, `{1,3} -> 1 to 3`
-    fn range(&mut self) -> Result<Quantifier, CompileError> {
-        let brace = self.advance();
-        let min = self.number()?;
-        let max = if !self.eat(TokenKind::Comma) {
-            Some(min)
-        } else if let TokenKind::Number(_) = self.peek().kind {
-            Some(self.number()?)
-        } else {
-            None
-        };
-        self.expect(TokenKind::CloseBrace)?;
-        if max.is_some_and(|max| max < min) {
-            return Err(self.error(brace.at, ErrorKind::EmptyRepetition));
-        }
-        Ok(Quantifier { min, max })
-    }
-
-    /// `digit { digit }`, which fits in 32 bits.
-    fn number(&mut self) -> Result<u32, CompileError> {
-        let next = self.advance();
-        let TokenKind::Number(digits) = next.kind else {
-            return Err(self.expected("a number", next));
-        };
-        digits
-            .parse()
-            .map_err(|_| self.error(next.at, ErrorKind::NumberTooLarge))
-    }
-
     /// `".L" | ".R"`
     fn end(&mut self) -> Result<End, CompileError> {
         let next = self.advance();
@@ -329,6 +346,50 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
             true => LinkPattern::exact(relation, subscript),
             false => LinkPattern::at_least(relation, subscript),
         })
+    }
+
+    /// `"?" | "*" | "+" | range`, if one comes next.
+    fn quantifier(&mut self) -> Result<Option<Quantifier>, CompileError> {
+        let (min, max) = match self.peek().kind {
+            TokenKind::Question => (0, Some(1)),
+            TokenKind::Star => (0, None),
+            TokenKind::Plus => (1, None),
+            TokenKind::OpenBrace => return self.range().map(Some),
+            _ => return Ok(None),
+        };
+        self.advance();
+        Ok(Some(Quantifier { min, max }))
+    }
+
+    /// `"{" number [ "," [ number ] ] "}"`
+    ///
+    /// `{2} -> 2 to 2`, `{2,} -> 2 or more`, `{1,3} -> 1 to 3`
+    fn range(&mut self) -> Result<Quantifier, CompileError> {
+        let brace = self.advance();
+        let min = self.number()?;
+        let max = if !self.eat(TokenKind::Comma) {
+            Some(min)
+        } else if let TokenKind::Number(_) = self.peek().kind {
+            Some(self.number()?)
+        } else {
+            None
+        };
+        self.expect(TokenKind::CloseBrace)?;
+        if max.is_some_and(|max| max < min) {
+            return Err(self.error(brace.at, ErrorKind::EmptyRepetition));
+        }
+        Ok(Quantifier { min, max })
+    }
+
+    /// `digit { digit }`, which fits in 32 bits.
+    fn number(&mut self) -> Result<u32, CompileError> {
+        let next = self.advance();
+        let TokenKind::Number(digits) = next.kind else {
+            return Err(self.expected("a number", next));
+        };
+        digits
+            .parse()
+            .map_err(|_| self.error(next.at, ErrorKind::NumberTooLarge))
     }
 
     /// `relation_name "(" argument { "," argument } ")"`, with the walk
@@ -415,67 +476,6 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
             }
             _ => Err(self.expected("a relation name", next)),
         }
-    }
-
-    /// One or more of what `item` reads, with `separator` between them.
-    fn separated<T>(
-        &mut self,
-        separator: TokenKind<'static>,
-        item: fn(&mut Self) -> Result<T, CompileError>,
-    ) -> Result<Vec<T>, CompileError> {
-        let mut items = vec![item(self)?];
-        while self.eat(separator) {
-            items.push(item(self)?);
-        }
-        Ok(items)
-    }
-
-    /// The next token, left unread.
-    fn peek(&self) -> Token<'s> { self.tokens[self.next] }
-
-    /// Reads the next token. Not named `next`, which Clippy keeps for
-    /// iterators.
-    fn advance(&mut self) -> Token<'s> {
-        let token = self.peek();
-        if token.kind != TokenKind::End {
-            self.next += 1;
-        }
-        token
-    }
-
-    /// Reads a token of `kind` if it comes next.
-    fn eat(&mut self, kind: TokenKind<'static>) -> bool {
-        let found = self.peek().kind == kind;
-        if found {
-            self.advance();
-        }
-        found
-    }
-
-    /// Reads the token `kind`, or fails with ``expected `;` ``.
-    fn expect(
-        &mut self,
-        kind: TokenKind<'static>,
-    ) -> Result<(), CompileError> {
-        if self.eat(kind) {
-            return Ok(());
-        }
-        Err(self
-            .error(self.peek().at, ErrorKind::ExpectedMark(kind.text())))
-    }
-
-    /// "expected {what}" at `found`.
-    fn expected(
-        &self,
-        what: &'static str,
-        found: Token<'s>,
-    ) -> CompileError {
-        self.error(found.at, ErrorKind::Expected(what))
-    }
-
-    /// The error `kind` at the byte `at`.
-    fn error(&self, at: usize, kind: ErrorKind) -> CompileError {
-        CompileError::new(self.source, at, kind)
     }
 }
 

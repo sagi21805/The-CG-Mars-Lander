@@ -12,10 +12,13 @@ use crate::hir::{ConceptSlots, Hir, Origin, Slot};
 /// A concept's slots, in this order. Inlining moves them past the slots
 /// of the branch that calls it.
 const CONCEPT_NAMES: [&str; 3] = ["", "words", "quantity"];
+
 /// The word the caller passes.
 const PARAMETER: Slot = Slot(0);
+
 /// The words that name the concept.
 const WORDS: Slot = Slot(1);
+
 /// The words that count it.
 const QUANTITY: Slot = Slot(2);
 
@@ -30,15 +33,6 @@ pub(crate) struct Scope<'s> {
     pub saved: Saved,
     /// Which names the scope accepts.
     kind: ScopeKind,
-}
-
-/// What the scope belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ScopeKind {
-    /// A rule's branch, which numbers each new name and may use `^`.
-    Rule,
-    /// A concept, which names only its parameter, `words` and `quantity`.
-    Concept,
 }
 
 impl<'s> Scope<'s> {
@@ -62,6 +56,29 @@ impl<'s> Scope<'s> {
         }
     }
 
+    /// The slot of `name`. A branch numbers a name the first time it sees
+    /// it, and a concept knows only its own three.
+    fn slot(&mut self, name: &'s str) -> Result<Slot, ErrorKind> {
+        if let Some(index) =
+            self.names.iter().position(|known| *known == name)
+        {
+            return Ok(Slot::new(index));
+        }
+        match self.kind {
+            ScopeKind::Rule => {
+                self.names.push(name);
+                Ok(Slot::new(self.names.len() - 1))
+            }
+            ScopeKind::Concept => Err(ErrorKind::UnknownConceptName {
+                name: name.to_owned(),
+                parameter: self.names[PARAMETER.index()].to_owned(),
+            }),
+        }
+    }
+
+    /// How many slots the scope uses.
+    pub(crate) fn slots(&self) -> u16 { Slot::new(self.names.len()).0 }
+
     /// Whether a trip may start from `^`.
     pub(crate) fn allows_anchor(&self) -> bool {
         self.kind == ScopeKind::Rule
@@ -69,9 +86,6 @@ impl<'s> Scope<'s> {
 
     /// Whether a concept is sure to save `words`.
     pub(crate) fn saves_words(&self) -> bool { self.saved.contains(WORDS) }
-
-    /// How many slots the scope uses.
-    pub(crate) fn slots(&self) -> u16 { Slot::new(self.names.len()).0 }
 
     /// The slot that `:name` saves to, which is saved from now on.
     pub(crate) fn save(
@@ -118,26 +132,15 @@ impl<'s> Scope<'s> {
         };
         (walk, slots)
     }
+}
 
-    /// The slot of `name`. A branch numbers a name the first time it sees
-    /// it, and a concept knows only its own three.
-    fn slot(&mut self, name: &'s str) -> Result<Slot, ErrorKind> {
-        if let Some(index) =
-            self.names.iter().position(|known| *known == name)
-        {
-            return Ok(Slot::new(index));
-        }
-        match self.kind {
-            ScopeKind::Rule => {
-                self.names.push(name);
-                Ok(Slot::new(self.names.len() - 1))
-            }
-            ScopeKind::Concept => Err(ErrorKind::UnknownConceptName {
-                name: name.to_owned(),
-                parameter: self.names[PARAMETER.index()].to_owned(),
-            }),
-        }
-    }
+/// What the scope belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScopeKind {
+    /// A rule's branch, which numbers each new name and may use `^`.
+    Rule,
+    /// A concept, which names only its parameter, `words` and `quantity`.
+    Concept,
 }
 
 /// The slots that every way to one point of a walk has saved. A

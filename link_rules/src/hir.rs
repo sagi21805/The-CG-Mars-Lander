@@ -8,80 +8,6 @@ use link_grammar::LinkRelation;
 
 use crate::link_pattern::LinkPattern;
 
-/// A walk over a linkage, as a regex over its moves.
-#[derive(Debug)]
-pub(crate) enum Hir<R: LinkRelation> {
-    /// Goes to the word where a trip starts.
-    Origin(Origin),
-    /// Follows one link from the current word.
-    Step {
-        /// The label the link must match.
-        link: LinkPattern<R>,
-        /// The end of the link to land on.
-        end: End,
-    },
-    /// Saves the current word to a name.
-    Save(Slot),
-    /// Parts that all match, in order.
-    Sequence(Vec<Self>),
-    /// Alternatives, in priority order.
-    Choice(Vec<Self>),
-    /// Greedy repetition.
-    Repeat {
-        /// What repeats.
-        item: Box<Self>,
-        /// How many times.
-        quantifier: Quantifier,
-    },
-}
-
-/// Where a trip starts.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Origin {
-    /// An end of the starting link. Only rules have one.
-    Anchor(End),
-    /// The latest word saved to a name.
-    Saved(Slot),
-}
-
-/// Which end of a link a step lands on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum End {
-    /// `.L`, the link's left word.
-    Left,
-    /// `.R`, the link's right word.
-    Right,
-}
-
-/// How many times something repeats, written `?`, `*`, `+` or `{n,m}`.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Quantifier {
-    /// The fewest repetitions that match.
-    pub min: u32,
-    /// The most repetitions, or `None` for no limit.
-    pub max: Option<u32>,
-}
-
-/// A saved name as a number, so the matcher never compares strings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Slot(pub u16);
-
-impl Slot {
-    /// The position among the captures.
-    pub(crate) fn index(self) -> usize { usize::from(self.0) }
-
-    /// The slot at `index`.
-    pub(crate) fn new(index: usize) -> Self {
-        Self(
-            u16::try_from(index)
-                .expect("a branch saves fewer than 65536 names"),
-        )
-    }
-
-    /// The same slot moved up by `base`, for an inlined concept.
-    pub(crate) fn shifted(self, base: u16) -> Self { Self(self.0 + base) }
-}
-
 /// A rule with every name resolved.
 #[derive(Debug)]
 pub(crate) struct Rule<R: LinkRelation> {
@@ -120,6 +46,33 @@ pub(crate) struct ConceptSlots {
     pub words: Slot,
     /// The words that count it.
     pub quantity: Slot,
+}
+
+/// A walk over a linkage, as a regex over its moves.
+#[derive(Debug)]
+pub(crate) enum Hir<R: LinkRelation> {
+    /// Goes to the word where a trip starts.
+    Origin(Origin),
+    /// Follows one link from the current word.
+    Step {
+        /// The label the link must match.
+        link: LinkPattern<R>,
+        /// The end of the link to land on.
+        end: End,
+    },
+    /// Saves the current word to a name.
+    Save(Slot),
+    /// Parts that all match, in order.
+    Sequence(Vec<Self>),
+    /// Alternatives, in priority order.
+    Choice(Vec<Self>),
+    /// Greedy repetition.
+    Repeat {
+        /// What repeats.
+        item: Box<Self>,
+        /// How many times.
+        quantifier: Quantifier,
+    },
 }
 
 impl<R: LinkRelation> Hir<R> {
@@ -176,4 +129,51 @@ impl<R: LinkRelation> Hir<R> {
             }
         }
     }
+}
+
+/// Where a trip starts.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Origin {
+    /// An end of the starting link. Only rules have one.
+    Anchor(End),
+    /// The latest word saved to a name.
+    Saved(Slot),
+}
+
+/// Which end of a link a step lands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum End {
+    /// `.L`, the link's left word.
+    Left,
+    /// `.R`, the link's right word.
+    Right,
+}
+
+/// How many times something repeats, written `?`, `*`, `+` or `{n,m}`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Quantifier {
+    /// The fewest repetitions that match.
+    pub min: u32,
+    /// The most repetitions, or `None` for no limit.
+    pub max: Option<u32>,
+}
+
+/// A saved name as a number, so the matcher never compares strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Slot(pub u16);
+
+impl Slot {
+    /// The slot at `index`.
+    pub(crate) fn new(index: usize) -> Self {
+        Self(
+            u16::try_from(index)
+                .expect("a branch saves fewer than 65536 names"),
+        )
+    }
+
+    /// The position among the captures.
+    pub(crate) fn index(self) -> usize { usize::from(self.0) }
+
+    /// The same slot moved up by `base`, for an inlined concept.
+    pub(crate) fn shifted(self, base: u16) -> Self { Self(self.0 + base) }
 }

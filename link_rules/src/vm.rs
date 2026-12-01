@@ -49,6 +49,24 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
         }
     }
 
+    /// The words that a link matching `pattern` reaches from `word`,
+    /// landing on `end`, in linkage order. Landing on the right end means
+    /// that `word` is the left end.
+    fn reached(
+        &self,
+        word: usize,
+        pattern: LinkPattern<L::Relation>,
+        end: End,
+    ) -> impl Iterator<Item = usize> {
+        self.links.iter().filter_map(move |link| {
+            let (from, to) = match end {
+                End::Right => (link.left, link.right),
+                End::Left => (link.right, link.left),
+            };
+            (from == word && pattern.matches(link.label())).then_some(to)
+        })
+    }
+
     /// Every rule tried from every link its anchor accepts.
     fn relations(&self) -> Vec<FoundRelation<'l, L>> {
         self.program
@@ -120,24 +138,6 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
             .map(|index| self.words[index])
             .collect()
     }
-
-    /// The words that a link matching `pattern` reaches from `word`,
-    /// landing on `end`, in linkage order. Landing on the right end means
-    /// that `word` is the left end.
-    fn reached(
-        &self,
-        word: usize,
-        pattern: LinkPattern<L::Relation>,
-        end: End,
-    ) -> impl Iterator<Item = usize> {
-        self.links.iter().filter_map(move |link| {
-            let (from, to) = match end {
-                End::Right => (link.left, link.right),
-                End::Left => (link.right, link.left),
-            };
-            (from == word && pattern.matches(link.label())).then_some(to)
-        })
-    }
 }
 
 /// One walk from one starting link.
@@ -148,14 +148,6 @@ struct Walk<'m, 'p, 'l, L: Language> {
     anchor: Link<'l, L>,
     /// The splits on the current path, for the cycle guard.
     splits: Vec<Position>,
-}
-
-/// The branch a walk reached, and what its path saved.
-struct BranchMatch {
-    /// Which branch matched.
-    branch: BranchId,
-    /// The words its path saved, its concepts' included.
-    captures: Captures,
 }
 
 impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
@@ -199,6 +191,17 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         }
     }
 
+    /// The word `origin` goes to.
+    fn origin_word(&self, origin: Origin, captures: &Captures) -> usize {
+        match origin {
+            Origin::Anchor(End::Left) => self.anchor.left,
+            Origin::Anchor(End::Right) => self.anchor.right,
+            Origin::Saved(slot) => captures
+                .last(slot)
+                .expect("the parser checked that the name is saved"),
+        }
+    }
+
     /// Follows each link from `at` that matches `pattern`, in linkage
     /// order.
     fn step(
@@ -235,17 +238,14 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         self.splits.pop();
         matched
     }
+}
 
-    /// The word `origin` goes to.
-    fn origin_word(&self, origin: Origin, captures: &Captures) -> usize {
-        match origin {
-            Origin::Anchor(End::Left) => self.anchor.left,
-            Origin::Anchor(End::Right) => self.anchor.right,
-            Origin::Saved(slot) => captures
-                .last(slot)
-                .expect("the parser checked that the name is saved"),
-        }
-    }
+/// The branch a walk reached, and what its path saved.
+struct BranchMatch {
+    /// Which branch matched.
+    branch: BranchId,
+    /// The words its path saved, its concepts' included.
+    captures: Captures,
 }
 
 /// Where one path of the walk stands.

@@ -11,6 +11,57 @@ use crate::hir::{End, Hir, Origin, Output, Quantifier, Rule, Slot};
 use crate::link_pattern::LinkPattern;
 use crate::parser::parse;
 
+/// A language's rules, compiled into one program.
+///
+/// ```ignore
+/// let program = Program::<Relation>::compile(source)?;
+/// let relations = program.relations(&linkage);
+/// ```
+#[derive(Debug)]
+pub struct Program<R: LinkRelation> {
+    /// Every rule, one after the other.
+    instructions: Vec<Instruction<R>>,
+    /// Where each rule begins, in file order.
+    pub(crate) rules: Vec<RuleEntry<R>>,
+    /// What each branch builds, indexed by [`BranchId`].
+    outputs: Vec<Output>,
+}
+
+impl<R: LinkRelation> Program<R> {
+    /// The program for the rules in `source`, or the first error in them.
+    pub fn compile(source: &str) -> Result<Self, CompileError> {
+        let rules = parse(source)?;
+        // An optimisation pass would go here, between compiling the
+        // instructions and building the program.
+        Ok(Compiler::default().program(rules))
+    }
+
+    /// The instruction at `id`.
+    pub(crate) fn instruction(
+        &self,
+        id: InstructionId,
+    ) -> &Instruction<R> {
+        &self.instructions[id.index()]
+    }
+
+    /// What the branch `id` builds.
+    pub(crate) fn output(&self, id: BranchId) -> &Output {
+        &self.outputs[usize::try_from(id.0).expect("a `u32` fits")]
+    }
+}
+
+/// What the matcher needs to try one rule.
+#[derive(Debug)]
+pub(crate) struct RuleEntry<R: LinkRelation> {
+    /// The patterns a starting link must match.
+    pub anchor: Vec<LinkPattern<R>>,
+    /// The first instruction, which splits over the rule's branches.
+    pub start: InstructionId,
+    /// The most names any branch saves, to size the captures before the
+    /// walk knows its branch.
+    pub slots: u16,
+}
+
 /// One instruction of the program.
 ///
 /// Every loop passes through a `Split`, because the matcher's cycle guard
@@ -55,57 +106,6 @@ impl InstructionId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BranchId(u32);
 
-/// A language's rules, compiled into one program.
-///
-/// ```ignore
-/// let program = Program::<Relation>::compile(source)?;
-/// let relations = program.relations(&linkage);
-/// ```
-#[derive(Debug)]
-pub struct Program<R: LinkRelation> {
-    /// Every rule, one after the other.
-    instructions: Vec<Instruction<R>>,
-    /// Where each rule begins, in file order.
-    pub(crate) rules: Vec<RuleEntry<R>>,
-    /// What each branch builds, indexed by [`BranchId`].
-    outputs: Vec<Output>,
-}
-
-/// What the matcher needs to try one rule.
-#[derive(Debug)]
-pub(crate) struct RuleEntry<R: LinkRelation> {
-    /// The patterns a starting link must match.
-    pub anchor: Vec<LinkPattern<R>>,
-    /// The first instruction, which splits over the rule's branches.
-    pub start: InstructionId,
-    /// The most names any branch saves, to size the captures before the
-    /// walk knows its branch.
-    pub slots: u16,
-}
-
-impl<R: LinkRelation> Program<R> {
-    /// The program for the rules in `source`, or the first error in them.
-    pub fn compile(source: &str) -> Result<Self, CompileError> {
-        let rules = parse(source)?;
-        // An optimisation pass would go here, between compiling the
-        // instructions and building the program.
-        Ok(Compiler::default().program(rules))
-    }
-
-    /// The instruction at `id`.
-    pub(crate) fn instruction(
-        &self,
-        id: InstructionId,
-    ) -> &Instruction<R> {
-        &self.instructions[id.index()]
-    }
-
-    /// What the branch `id` builds.
-    pub(crate) fn output(&self, id: BranchId) -> &Output {
-        &self.outputs[usize::try_from(id.0).expect("a `u32` fits")]
-    }
-}
-
 /// Builds the instructions and outputs while walking the HIR. It emits
 /// forwards, and fills in a `Split` or a `Jmp` once it knows the target.
 struct Compiler<R: LinkRelation> {
@@ -115,16 +115,26 @@ struct Compiler<R: LinkRelation> {
     outputs: Vec<Output>,
 }
 
-impl<R: LinkRelation> Default for Compiler<R> {
-    fn default() -> Self {
-        Self {
-            instructions: Vec::new(),
-            outputs: Vec::new(),
-        }
-    }
-}
-
 impl<R: LinkRelation> Compiler<R> {
+    /// The id the next instruction will get.
+    fn next_id(&self) -> InstructionId {
+        InstructionId(u32::try_from(self.instructions.len()).expect(
+            "a rules file compiles to fewer than 2^32 instructions",
+        ))
+    }
+
+    /// Adds `instruction` and returns its id.
+    fn push(&mut self, instruction: Instruction<R>) -> InstructionId {
+        let id = self.next_id();
+        self.instructions.push(instruction);
+        id
+    }
+
+    /// Replaces the instruction at `id`, once its targets are known.
+    fn patch(&mut self, id: InstructionId, instruction: Instruction<R>) {
+        self.instructions[id.index()] = instruction;
+    }
+
     /// The program of `rules`, in file order. Every branch ends at its
     /// own `Match`.
     fn program(mut self, rules: Vec<Rule<R>>) -> Program<R> {
@@ -254,23 +264,13 @@ impl<R: LinkRelation> Compiler<R> {
             self.patch(split, Instruction::Split(vec![split.next(), end]));
         }
     }
+}
 
-    /// The id the next instruction will get.
-    fn next_id(&self) -> InstructionId {
-        InstructionId(u32::try_from(self.instructions.len()).expect(
-            "a rules file compiles to fewer than 2^32 instructions",
-        ))
-    }
-
-    /// Adds `instruction` and returns its id.
-    fn push(&mut self, instruction: Instruction<R>) -> InstructionId {
-        let id = self.next_id();
-        self.instructions.push(instruction);
-        id
-    }
-
-    /// Replaces the instruction at `id`, once its targets are known.
-    fn patch(&mut self, id: InstructionId, instruction: Instruction<R>) {
-        self.instructions[id.index()] = instruction;
+impl<R: LinkRelation> Default for Compiler<R> {
+    fn default() -> Self {
+        Self {
+            instructions: Vec::new(),
+            outputs: Vec::new(),
+        }
     }
 }
