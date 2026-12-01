@@ -1,0 +1,62 @@
+(* The rule language. Whitespace may appear between any two tokens, and
+   `//` starts a comment that runs to the end of the line. A link is one
+   token. `on` and `concept` are reserved. *)
+
+file       = { concept | rule } ;
+concept    = "concept" name "(" name ")" block ;
+rule       = name "on" links branch { "|" branch } ";" ;
+branch     = block "=>" relation ;
+block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
+
+trip       = origin { postfix } [ "->" sequence ] ;
+origin     = "^" end | "@" name ;            (* starting link, saved word *)
+
+choice     = sequence { "|" sequence } ;     (* left side has priority *)
+sequence   = item { "->" item } ;
+item       = atom { postfix } ;              (* apply left to right *)
+atom       = links end | "(" choice ")" ;
+postfix    = quantifier | ":" name ;
+end        = ".L" | ".R" ;
+
+links      = link | "[" link { "|" link } "]" ;   (* list order is priority *)
+link       = upper { upper } { lower | digit | "*" } [ "!" ] ;
+quantifier = "?" | "*" | "+"                      (* greedy *)
+           | "{" number [ "," [ number ] ] "}" ;
+
+relation   = relation_name "(" argument { "," argument } ")" ;
+argument   = name "(" name ")" ;             (* concept(saved_word) *)
+
+name          = lower { lower | digit | "_" } ;
+relation_name = upper { upper | lower } ;
+number        = digit { digit } ;
+lower         = "a" | ... | "z" ;
+upper         = "A" | ... | "Z" ;
+digit         = "0" | ... | "9" ;
+
+(* Meaning.
+   - A step `X.L` or `X.R` follows an `X` link from the current word and
+     lands on the link's left or right word, Fuchs's `[word]Δ_L X` and
+     `[word]Δ_R X` (theory.pdf, §5.1, eq. 5.1 to 5.4). `^.L` and `^.R` are
+     the ends of the rule's starting link. `!` requires exactly that
+     subscript.
+   - A block holds the path of a branch or a concept. Inside a path, `{`
+     starts a range quantifier instead. Links and a concept's parameter
+     take no quantifier, so a `{` after them always starts a block.
+   - Every trip starts at an origin, so a walk always stands on a word.
+   - Trips run in written order. A list of links, and `|`, give priority to
+     what is written first. Quantifiers are greedy, and postfixes apply
+     left to right.
+   - A saved name holds every word saved to it. `@name` and `concept(name)`
+     use the last one. A concept's `words` and `quantity` take all of them,
+     once each, in sentence order. A concept's input word is its
+     parameter.
+   - A relation's concepts are walked after the branch's path, as if their
+     paths were written at its end, each with its own names. A starting
+     link gives at most one relation, from the first way through a branch
+     and its concepts that matches, so a concept uses its first match, and
+     a concept that doesn't match makes the walk backtrack.
+   - Errors. An unknown link, concept or relation. A concept named before
+     its declaration. Two declarations with one name. A wrong argument
+     count. A name used on a path before it is saved. A concept that may
+     not save `words`, names anything but its parameter, `words` and
+     `quantity`, calls its parameter `words` or `quantity`, or uses `^`. *)
