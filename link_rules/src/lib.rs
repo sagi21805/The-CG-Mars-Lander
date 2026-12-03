@@ -4,6 +4,7 @@
 #[macro_use]
 mod token;
 
+mod ast;
 mod english;
 mod error;
 mod hir;
@@ -12,7 +13,6 @@ mod link_pattern;
 mod lower;
 mod nfa;
 mod parse;
-mod parser;
 mod scope;
 mod vm;
 

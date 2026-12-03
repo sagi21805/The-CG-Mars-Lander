@@ -9,7 +9,7 @@ use link_grammar::LinkRelation;
 use crate::error::CompileError;
 use crate::hir::{End, Hir, Origin, Output, Quantifier, Rule, Slot};
 use crate::link_pattern::LinkPattern;
-use crate::parser::parse;
+use crate::lower::lower;
 
 /// A language's rules, compiled into one program.
 ///
@@ -30,7 +30,7 @@ pub struct Program<R: LinkRelation> {
 impl<R: LinkRelation> Program<R> {
     /// The program for the rules in `source`, or the first error in them.
     pub fn compile(source: &str) -> Result<Self, CompileError> {
-        let rules = parse(source)?;
+        let rules = lower(source)?;
         // An optimisation pass would go here, between compiling the
         // instructions and building the program.
         Ok(Compiler::default().program(rules))

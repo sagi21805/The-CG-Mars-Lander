@@ -200,7 +200,7 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
             } => self.anchor.right,
             Origin::Saved(slot) => captures
                 .last(slot)
-                .expect("the parser checked that the name is saved"),
+                .expect("resolving checked that the name is saved"),
         }
     }
 
