@@ -9,6 +9,7 @@ mod error;
 mod hir;
 mod language_rules;
 mod link_pattern;
+mod lower;
 mod nfa;
 mod parse;
 mod parser;

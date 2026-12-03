@@ -1,6 +1,6 @@
-//! Reads a rules file straight into the [`Hir`], with one method per rule
-//! of `rules/grammar.ebnf`, in its order. Names are resolved as they are
-//! read, so each error points at the token that caused it.
+//! Reads a rules file into the [`Hir`], with one method per rule of
+//! `rules/grammar.ebnf`, in its order. Each walk is read with its names,
+//! which are resolved to slots once the walk ends.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,11 +13,14 @@ use crate::hir::{
 };
 use crate::link_pattern::{LinkPattern, SUBSCRIPT_POSITIONS};
 use crate::parse::ParseStream;
-use crate::scope::{Saved, Scope};
+use crate::scope::Scope;
 use crate::token::{
     CloseBrace, CloseBracket, CloseParen, Digits, Ident, OpenBrace,
     OpenBracket, OpenParen, Token, UpperWord,
 };
+
+/// A walk as written, with names where the slots go.
+type Walk<'s, R> = Hir<R, Ident<'s>>;
 
 /// The rules in `source`, in file order, with their concepts inlined.
 pub(crate) fn parse<R: LinkRelation>(
@@ -99,7 +102,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
         }
         self.input.token::<CloseParen>()?;
         self.scope = Scope::concept(parameter.text);
-        let body = self.block()?;
+        let body = self.block()?.resolve(&mut self.scope)?;
         if !self.scope.saves_words() {
             return Err(SpannedError::new(
                 name.at,
@@ -126,7 +129,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     /// `block "=>" relation`. The relation's concepts run after the block.
     fn branch(&mut self) -> Result<Branch<R>, SpannedError> {
         self.scope = Scope::rule();
-        let path = self.block()?;
+        let path = self.block()?.resolve(&mut self.scope)?;
         self.input.token::<Token![=>]>()?;
         let (calls, output) = self.relation()?;
         Ok(Branch {
@@ -136,7 +139,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `"{" trip { "," trip } "}"`
-    fn block(&mut self) -> Result<Hir<R>, SpannedError> {
+    fn block(&mut self) -> Result<Walk<'s, R>, SpannedError> {
         self.input.token::<OpenBrace>()?;
         let trips = self.separated::<Token![,], _>(Self::trip)?;
         self.input.token::<CloseBrace>()?;
@@ -144,68 +147,50 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `origin { postfix } [ "->" sequence ]`
-    fn trip(&mut self) -> Result<Hir<R>, SpannedError> {
-        let before = self.scope.saved.clone();
+    fn trip(&mut self) -> Result<Walk<'s, R>, SpannedError> {
         let origin = Hir::Origin(self.origin()?);
-        let origin = self.postfixed(origin, before)?;
+        let origin = self.postfixed(origin)?;
         if !self.input.eat::<Token![->]>() {
             return Ok(origin);
         }
         Ok(Hir::sequence(vec![origin, self.sequence()?]))
     }
 
-    /// `"^" end | "@" name`. Only a rule has `^`, and `@` needs a saved
-    /// name.
-    fn origin(&mut self) -> Result<Origin, SpannedError> {
+    /// `"^" end | "@" name`
+    fn origin(&mut self) -> Result<Origin<Ident<'s>>, SpannedError> {
         let at = self.input.next_at();
         if self.input.eat::<Token![^]>() {
-            if !self.scope.allows_anchor() {
-                let kind = ErrorKind::AnchorInConcept;
-                return Err(SpannedError::new(at, kind));
-            }
-            return Ok(Origin::Anchor(self.end()?));
+            let end = self.end()?;
+            return Ok(Origin::Anchor { end, at });
         }
         if self.input.eat::<Token![@]>() {
-            let name = self.input.token::<Ident>()?;
-            let slot = self.scope.saved_slot(name.text);
-            return slot
-                .map(Origin::Saved)
-                .map_err(|kind| SpannedError::new(name.at, kind));
+            return Ok(Origin::Saved(self.input.token()?));
         }
         Err(self.input.error(ErrorKind::Expected("`^` or `@`")))
     }
 
-    /// `sequence { "|" sequence }`. Afterwards, a name counts as saved
-    /// only when every alternative saved it.
-    fn choice(&mut self) -> Result<Hir<R>, SpannedError> {
-        let before = self.scope.saved.clone();
-        let mut alternatives = vec![self.sequence()?];
-        let mut common = self.scope.saved.clone();
-        while self.input.eat::<Token![|]>() {
-            self.scope.saved = before.clone();
-            alternatives.push(self.sequence()?);
-            common.keep_common(&self.scope.saved);
-        }
-        self.scope.saved = common;
+    /// `sequence { "|" sequence }`
+    fn choice(&mut self) -> Result<Walk<'s, R>, SpannedError> {
+        let alternatives =
+            self.separated::<Token![|], _>(Self::sequence)?;
         Ok(Hir::choice(alternatives))
     }
 
     /// `item { "->" item }`
-    fn sequence(&mut self) -> Result<Hir<R>, SpannedError> {
+    fn sequence(&mut self) -> Result<Walk<'s, R>, SpannedError> {
         let items = self.separated::<Token![->], _>(Self::item)?;
         Ok(Hir::sequence(items))
     }
 
     /// `atom { postfix }`
-    fn item(&mut self) -> Result<Hir<R>, SpannedError> {
-        let before = self.scope.saved.clone();
+    fn item(&mut self) -> Result<Walk<'s, R>, SpannedError> {
         let atom = self.atom()?;
-        self.postfixed(atom, before)
+        self.postfixed(atom)
     }
 
     /// `links end | "(" choice ")"`. A list of links becomes a choice in
     /// list order.
-    fn atom(&mut self) -> Result<Hir<R>, SpannedError> {
+    fn atom(&mut self) -> Result<Walk<'s, R>, SpannedError> {
         if self.input.eat::<OpenParen>() {
             let choice = self.choice()?;
             self.input.token::<CloseParen>()?;
@@ -225,32 +210,23 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
         Ok(Hir::choice(steps))
     }
 
-    /// `{ postfix }` applied to `hir` from left to right. `before` is what
-    /// was saved before `hir`, which a quantifier that allows no copies
-    /// returns to.
+    /// `{ postfix }` applied to `walk` from left to right.
     ///
     /// `x:a*` -> `(x:a)*`, `x*:a` -> `(x*):a`
     fn postfixed(
         &mut self,
-        mut hir: Hir<R>,
-        before: Saved,
-    ) -> Result<Hir<R>, SpannedError> {
+        mut walk: Walk<'s, R>,
+    ) -> Result<Walk<'s, R>, SpannedError> {
         loop {
             if self.input.eat::<Token![:]>() {
-                let name = self.input.token::<Ident>()?;
-                let slot = self.scope.save(name.text);
-                let slot =
-                    slot.map_err(|kind| SpannedError::new(name.at, kind))?;
-                hir = Hir::sequence(vec![hir, Hir::Save(slot)]);
+                let name = self.input.token()?;
+                walk = Hir::sequence(vec![walk, Hir::Save(name)]);
                 continue;
             }
             let Some(quantifier) = self.quantifier()? else {
-                return Ok(hir);
+                return Ok(walk);
             };
-            if quantifier.min == 0 {
-                self.scope.saved = before.clone();
-            }
-            hir = hir.repeated(quantifier);
+            walk = walk.repeated(quantifier);
         }
     }
 
@@ -397,9 +373,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
                 ErrorKind::UnknownConcept(concept.text.to_owned()),
             ));
         };
-        let slot = self.scope.saved_slot(word.text);
-        let slot =
-            slot.map_err(|kind| SpannedError::new(word.at, kind))?;
+        let slot = self.scope.saved_slot(word)?;
         Ok(self.scope.call(body, slot))
     }
 

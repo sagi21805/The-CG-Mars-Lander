@@ -1,13 +1,14 @@
-//! The names of the branch or concept being parsed, and what is surely
-//! saved at the parser's position, so a name can't be used before it is
+//! The names of the branch or concept being resolved, and what is surely
+//! saved at each point of its walk, so a name can't be used before it is
 //! saved.
 
 use std::collections::BTreeSet;
 
 use link_grammar::LinkRelation;
 
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{ConceptSlots, Hir, Origin, Slot};
+use crate::token::Ident;
 
 /// A concept's slots, in this order. Inlining moves them past the slots
 /// of the branch that calls it.
@@ -22,13 +23,13 @@ const WORDS: Slot = Slot(1);
 /// The words that count it.
 const QUANTITY: Slot = Slot(2);
 
-/// The names of one branch or concept, and what every way to the parser's
-/// position has saved.
+/// The names of one branch or concept, and what every way to the current
+/// point has saved.
 pub(crate) struct Scope<'s> {
     /// Slot `i` is named `names[i]`. A concept call adds unnamed slots,
     /// which no written name can match.
     names: Vec<&'s str>,
-    /// What every way here has saved. The parser resets and joins it
+    /// What every way here has saved. Resolving resets and joins it
     /// around choices and optional items.
     pub saved: Saved,
     /// Which names the scope accepts.
@@ -90,9 +91,11 @@ impl<'s> Scope<'s> {
     /// The slot that `:name` saves to, which is saved from now on.
     pub(crate) fn save(
         &mut self,
-        name: &'s str,
-    ) -> Result<Slot, ErrorKind> {
-        let slot = self.slot(name)?;
+        name: Ident<'s>,
+    ) -> Result<Slot, SpannedError> {
+        let slot = self
+            .slot(name.text)
+            .map_err(|kind| SpannedError::new(name.at, kind))?;
         self.saved.0.insert(slot);
         Ok(slot)
     }
@@ -101,12 +104,15 @@ impl<'s> Scope<'s> {
     /// here must have saved.
     pub(crate) fn saved_slot(
         &mut self,
-        name: &'s str,
-    ) -> Result<Slot, ErrorKind> {
-        let slot = self.slot(name)?;
+        name: Ident<'s>,
+    ) -> Result<Slot, SpannedError> {
+        let error = |kind| SpannedError::new(name.at, kind);
+        let slot = self.slot(name.text).map_err(error)?;
         match self.saved.contains(slot) {
             true => Ok(slot),
-            false => Err(ErrorKind::UnsavedName(name.to_owned())),
+            false => {
+                Err(error(ErrorKind::UnsavedName(name.text.to_owned())))
+            }
         }
     }
 

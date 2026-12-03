@@ -194,8 +194,10 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
     /// The word `origin` goes to.
     fn origin_word(&self, origin: Origin, captures: &Captures) -> usize {
         match origin {
-            Origin::Anchor(End::Left) => self.anchor.left,
-            Origin::Anchor(End::Right) => self.anchor.right,
+            Origin::Anchor { end: End::Left, .. } => self.anchor.left,
+            Origin::Anchor {
+                end: End::Right, ..
+            } => self.anchor.right,
             Origin::Saved(slot) => captures
                 .last(slot)
                 .expect("the parser checked that the name is saved"),

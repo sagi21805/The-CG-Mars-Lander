@@ -1,7 +1,7 @@
-//! The checked form of a rules file, which the compiler reads, as
-//! `regex-syntax`'s `Hir` is for a regex. Names are slots, links are
-//! patterns, and every concept a relation names is inlined into its
-//! branch.
+//! The tree form of a rules file, as `regex-syntax`'s `Hir` is for a
+//! regex. The parser builds walks with names. In the checked form, which
+//! the compiler reads, names are slots and every concept a relation names
+//! is inlined into its branch.
 
 use conceptual_graphs::RelationKind;
 use link_grammar::LinkRelation;
@@ -48,11 +48,12 @@ pub(crate) struct ConceptSlots {
     pub quantity: Slot,
 }
 
-/// A walk over a linkage, as a regex over its moves.
+/// A walk over a linkage, as a regex over its moves. `N` is how it refers
+/// to a saved word.
 #[derive(Debug)]
-pub(crate) enum Hir<R: LinkRelation> {
+pub(crate) enum Hir<R: LinkRelation, N = Slot> {
     /// Goes to the word where a trip starts.
-    Origin(Origin),
+    Origin(Origin<N>),
     /// Follows one link from the current word.
     Step {
         /// The label the link must match.
@@ -61,7 +62,7 @@ pub(crate) enum Hir<R: LinkRelation> {
         end: End,
     },
     /// Saves the current word to a name.
-    Save(Slot),
+    Save(N),
     /// Parts that all match, in order.
     Sequence(Vec<Self>),
     /// Alternatives, in priority order.
@@ -75,7 +76,7 @@ pub(crate) enum Hir<R: LinkRelation> {
     },
 }
 
-impl<R: LinkRelation> Hir<R> {
+impl<R: LinkRelation, N> Hir<R, N> {
     /// The parts in order, or the part itself when there is one.
     pub(crate) fn sequence(parts: Vec<Self>) -> Self {
         match <[Self; 1]>::try_from(parts) {
@@ -99,7 +100,9 @@ impl<R: LinkRelation> Hir<R> {
             quantifier,
         }
     }
+}
 
+impl<R: LinkRelation> Hir<R> {
     /// The same walk with every slot moved up by `base`, to inline a
     /// concept.
     ///
@@ -133,11 +136,16 @@ impl<R: LinkRelation> Hir<R> {
 
 /// Where a trip starts.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Origin {
+pub(crate) enum Origin<N = Slot> {
     /// An end of the starting link. Only rules have one.
-    Anchor(End),
+    Anchor {
+        /// Which end.
+        end: End,
+        /// The byte of the `^`, for the error when a concept has one.
+        at: usize,
+    },
     /// The latest word saved to a name.
-    Saved(Slot),
+    Saved(N),
 }
 
 /// Which end of a link a step lands on.
