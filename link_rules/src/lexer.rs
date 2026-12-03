@@ -1,6 +1,6 @@
 //! Cuts a rules file into tokens, skipping whitespace and `//` comments.
 
-use crate::error::{CompileError, ErrorKind};
+use crate::error::{ErrorKind, SpannedError};
 
 /// Each punctuation mark and its text.
 const PUNCTUATION: &[(&str, TokenKind<'static>)] = &[
@@ -42,7 +42,7 @@ impl<'s> Lexer<'s> {
     /// Every token of the source. The last one is `TokenKind::End`.
     pub(crate) fn tokens(
         mut self,
-    ) -> Result<Vec<Token<'s>>, CompileError> {
+    ) -> Result<Vec<Token<'s>>, SpannedError> {
         let mut tokens = Vec::new();
         loop {
             let token = self.token()?;
@@ -54,7 +54,7 @@ impl<'s> Lexer<'s> {
     }
 
     /// Reads the next token.
-    fn token(&mut self) -> Result<Token<'s>, CompileError> {
+    fn token(&mut self) -> Result<Token<'s>, SpannedError> {
         let rest = after_trivia(&self.source[self.offset..]);
         let start = self.source.len() - rest.len();
         let (kind, length) = match rest.chars().next() {
@@ -63,8 +63,7 @@ impl<'s> Lexer<'s> {
             Some('A'..='Z') => uppercase_word(rest),
             Some('0'..='9') => number(rest),
             Some(first) => punctuation(rest).ok_or_else(|| {
-                CompileError::new(
-                    self.source,
+                SpannedError::new(
                     start,
                     ErrorKind::UnknownCharacter(first),
                 )

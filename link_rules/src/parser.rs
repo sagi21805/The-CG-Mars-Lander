@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use conceptual_graphs::RelationKind;
 use link_grammar::LinkRelation;
 
-use crate::error::{CompileError, ErrorKind};
+use crate::error::{CompileError, ErrorKind, SpannedError};
 use crate::hir::{
     Branch, ConceptSlots, End, Hir, Origin, Output, Quantifier, Rule,
 };
@@ -19,13 +19,13 @@ use crate::scope::{Saved, Scope};
 pub(crate) fn parse<R: LinkRelation>(
     source: &str,
 ) -> Result<Vec<Rule<R>>, CompileError> {
-    Parser::new(source)?.file()
+    Parser::new(source)
+        .and_then(Parser::file)
+        .map_err(|error| CompileError::new(source, error))
 }
 
 /// Reads one rules file from left to right.
 struct Parser<'s, R: LinkRelation> {
-    /// The whole file, for error positions.
-    source: &'s str,
     /// Every token. The last one is `TokenKind::End`.
     tokens: Vec<Token<'s>>,
     /// The index of the next unread token. It stops at `End`.
@@ -42,9 +42,8 @@ struct Parser<'s, R: LinkRelation> {
 impl<'s, R: LinkRelation> Parser<'s, R> {
     /// A parser at the start of `source`. Fails if some character starts
     /// no token.
-    fn new(source: &'s str) -> Result<Self, CompileError> {
+    fn new(source: &'s str) -> Result<Self, SpannedError> {
         Ok(Self {
-            source,
             tokens: Lexer::new(source).tokens()?,
             next: 0,
             declared: BTreeSet::new(),
@@ -79,7 +78,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     fn expect(
         &mut self,
         kind: TokenKind<'static>,
-    ) -> Result<(), CompileError> {
+    ) -> Result<(), SpannedError> {
         if self.eat(kind) {
             return Ok(());
         }
@@ -91,8 +90,8 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     fn separated<T>(
         &mut self,
         separator: TokenKind<'static>,
-        item: fn(&mut Self) -> Result<T, CompileError>,
-    ) -> Result<Vec<T>, CompileError> {
+        item: fn(&mut Self) -> Result<T, SpannedError>,
+    ) -> Result<Vec<T>, SpannedError> {
         let mut items = vec![item(self)?];
         while self.eat(separator) {
             items.push(item(self)?);
@@ -105,17 +104,17 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
         &self,
         what: &'static str,
         found: Token<'s>,
-    ) -> CompileError {
+    ) -> SpannedError {
         self.error(found.at, ErrorKind::Expected(what))
     }
 
     /// The error `kind` at the byte `at`.
-    fn error(&self, at: usize, kind: ErrorKind) -> CompileError {
-        CompileError::new(self.source, at, kind)
+    fn error(&self, at: usize, kind: ErrorKind) -> SpannedError {
+        SpannedError::new(at, kind)
     }
 
     /// `{ concept | rule }`
-    fn file(mut self) -> Result<Vec<Rule<R>>, CompileError> {
+    fn file(mut self) -> Result<Vec<Rule<R>>, SpannedError> {
         let mut rules = Vec::new();
         loop {
             let first = self.peek();
@@ -130,7 +129,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
 
     /// `"concept" ":" name "(" name ")" block`. Its walk is kept for the
     /// rules below, which call it.
-    fn concept(&mut self) -> Result<(), CompileError> {
+    fn concept(&mut self) -> Result<(), SpannedError> {
         self.expect(TokenKind::Concept)?;
         self.expect(TokenKind::Colon)?;
         let name = self.declared_name()?;
@@ -158,7 +157,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `name ":" "on" "(" links ")" branch { "|" branch } ";"`
-    fn rule(&mut self) -> Result<Rule<R>, CompileError> {
+    fn rule(&mut self) -> Result<Rule<R>, SpannedError> {
         self.declared_name()?;
         self.expect(TokenKind::Colon)?;
         self.expect(TokenKind::On)?;
@@ -171,7 +170,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `block "=>" relation`. The relation's concepts run after the block.
-    fn branch(&mut self) -> Result<Branch<R>, CompileError> {
+    fn branch(&mut self) -> Result<Branch<R>, SpannedError> {
         self.scope = Scope::rule();
         let path = self.block()?;
         self.expect(TokenKind::FatArrow)?;
@@ -183,7 +182,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `"{" trip { "," trip } "}"`
-    fn block(&mut self) -> Result<Hir<R>, CompileError> {
+    fn block(&mut self) -> Result<Hir<R>, SpannedError> {
         self.expect(TokenKind::OpenBrace)?;
         let trips = self.separated(TokenKind::Comma, Self::trip)?;
         self.expect(TokenKind::CloseBrace)?;
@@ -191,7 +190,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `origin { postfix } [ "->" sequence ]`
-    fn trip(&mut self) -> Result<Hir<R>, CompileError> {
+    fn trip(&mut self) -> Result<Hir<R>, SpannedError> {
         let before = self.scope.saved.clone();
         let origin = Hir::Origin(self.origin()?);
         let origin = self.postfixed(origin, before)?;
@@ -203,7 +202,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
 
     /// `"^" end | "@" name`. Only a rule has `^`, and `@` needs a saved
     /// name.
-    fn origin(&mut self) -> Result<Origin, CompileError> {
+    fn origin(&mut self) -> Result<Origin, SpannedError> {
         let first = self.advance();
         match first.kind {
             TokenKind::Caret if self.scope.allows_anchor() => {
@@ -224,7 +223,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
 
     /// `sequence { "|" sequence }`. Afterwards, a name counts as saved
     /// only when every alternative saved it.
-    fn choice(&mut self) -> Result<Hir<R>, CompileError> {
+    fn choice(&mut self) -> Result<Hir<R>, SpannedError> {
         let before = self.scope.saved.clone();
         let mut alternatives = vec![self.sequence()?];
         let mut common = self.scope.saved.clone();
@@ -238,12 +237,12 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `item { "->" item }`
-    fn sequence(&mut self) -> Result<Hir<R>, CompileError> {
+    fn sequence(&mut self) -> Result<Hir<R>, SpannedError> {
         Ok(Hir::sequence(self.separated(TokenKind::Arrow, Self::item)?))
     }
 
     /// `atom { postfix }`
-    fn item(&mut self) -> Result<Hir<R>, CompileError> {
+    fn item(&mut self) -> Result<Hir<R>, SpannedError> {
         let before = self.scope.saved.clone();
         let atom = self.atom()?;
         self.postfixed(atom, before)
@@ -251,7 +250,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
 
     /// `links end | "(" choice ")"`. A list of links becomes a choice in
     /// list order.
-    fn atom(&mut self) -> Result<Hir<R>, CompileError> {
+    fn atom(&mut self) -> Result<Hir<R>, SpannedError> {
         let first = self.peek();
         match first.kind {
             TokenKind::OpenParen => {
@@ -282,7 +281,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
         &mut self,
         mut hir: Hir<R>,
         before: Saved,
-    ) -> Result<Hir<R>, CompileError> {
+    ) -> Result<Hir<R>, SpannedError> {
         loop {
             if self.eat(TokenKind::Colon) {
                 let name = self.name()?;
@@ -303,7 +302,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `".L" | ".R"`
-    fn end(&mut self) -> Result<End, CompileError> {
+    fn end(&mut self) -> Result<End, SpannedError> {
         let next = self.advance();
         match next.kind {
             TokenKind::Left => Ok(End::Left),
@@ -313,7 +312,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `link | "[" link { "|" link } "]"`, in list order.
-    fn links(&mut self) -> Result<Vec<LinkPattern<R>>, CompileError> {
+    fn links(&mut self) -> Result<Vec<LinkPattern<R>>, SpannedError> {
         if !self.eat(TokenKind::OpenBracket) {
             return Ok(vec![self.link()?]);
         }
@@ -325,7 +324,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     /// One link label, as the pattern it writes.
     ///
     /// `MVp -> at least MVp`, `PP! -> exactly PP`
-    fn link(&mut self) -> Result<LinkPattern<R>, CompileError> {
+    fn link(&mut self) -> Result<LinkPattern<R>, SpannedError> {
         let next = self.advance();
         let TokenKind::Upper(word) = next.kind else {
             return Err(self.expected("a link", next));
@@ -353,7 +352,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `"?" | "*" | "+" | range`, if one comes next.
-    fn quantifier(&mut self) -> Result<Option<Quantifier>, CompileError> {
+    fn quantifier(&mut self) -> Result<Option<Quantifier>, SpannedError> {
         let (min, max) = match self.peek().kind {
             TokenKind::Question => (0, Some(1)),
             TokenKind::Star => (0, None),
@@ -368,7 +367,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     /// `"{" number [ "," [ number ] ] "}"`
     ///
     /// `{2} -> 2 to 2`, `{2,} -> 2 or more`, `{1,3} -> 1 to 3`
-    fn range(&mut self) -> Result<Quantifier, CompileError> {
+    fn range(&mut self) -> Result<Quantifier, SpannedError> {
         let brace = self.advance();
         let min = self.number()?;
         let max = if !self.eat(TokenKind::Comma) {
@@ -386,7 +385,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `digit { digit }`, which fits in 32 bits.
-    fn number(&mut self) -> Result<u32, CompileError> {
+    fn number(&mut self) -> Result<u32, SpannedError> {
         let next = self.advance();
         let TokenKind::Number(digits) = next.kind else {
             return Err(self.expected("a number", next));
@@ -398,7 +397,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
 
     /// `relation_name "(" argument { "," argument } ")"`, with the walk
     /// that runs its concepts.
-    fn relation(&mut self) -> Result<(Hir<R>, Output), CompileError> {
+    fn relation(&mut self) -> Result<(Hir<R>, Output), SpannedError> {
         let name = self.relation_name()?;
         let kind =
             RelationKind::from_name(name.text).ok_or_else(|| {
@@ -432,7 +431,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     /// saved word.
     fn argument(
         &mut self,
-    ) -> Result<(Hir<R>, ConceptSlots), CompileError> {
+    ) -> Result<(Hir<R>, ConceptSlots), SpannedError> {
         let concept = self.name()?;
         self.expect(TokenKind::OpenParen)?;
         let word = self.name()?;
@@ -449,7 +448,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// A rule's or a concept's name, which no other declaration has.
-    fn declared_name(&mut self) -> Result<Name<'s>, CompileError> {
+    fn declared_name(&mut self) -> Result<Name<'s>, SpannedError> {
         let name = self.name()?;
         if !self.declared.insert(name.text) {
             return Err(self.error(
@@ -461,7 +460,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `name`, a lowercase word that isn't a keyword.
-    fn name(&mut self) -> Result<Name<'s>, CompileError> {
+    fn name(&mut self) -> Result<Name<'s>, SpannedError> {
         let next = self.advance();
         let TokenKind::Name(text) = next.kind else {
             return Err(self.expected("a name", next));
@@ -470,7 +469,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
     }
 
     /// `relation_name`, an uppercase word of letters only.
-    fn relation_name(&mut self) -> Result<Name<'s>, CompileError> {
+    fn relation_name(&mut self) -> Result<Name<'s>, SpannedError> {
         let next = self.advance();
         match next.kind {
             TokenKind::Upper(text)

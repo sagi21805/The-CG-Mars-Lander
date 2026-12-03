@@ -13,16 +13,28 @@ pub struct CompileError {
 }
 
 impl CompileError {
-    /// The error `kind` at the byte `offset` of `source`.
-    pub(crate) fn new(
-        source: &str,
-        offset: usize,
-        kind: ErrorKind,
-    ) -> Self {
+    /// `error` with its line and column in `source`.
+    pub(crate) fn new(source: &str, error: SpannedError) -> Self {
         Self {
-            position: Position::at(source, offset),
-            kind,
+            position: Position::at(source, error.at),
+            kind: error.kind,
         }
+    }
+}
+
+/// What is wrong, and the byte where.
+#[derive(Debug)]
+pub(crate) struct SpannedError {
+    /// The byte of the source where the fault is.
+    pub at: usize,
+    /// What it is.
+    pub kind: ErrorKind,
+}
+
+impl SpannedError {
+    /// The error `kind` at the byte `at`.
+    pub(crate) fn new(at: usize, kind: ErrorKind) -> Self {
+        Self { at, kind }
     }
 }
 
