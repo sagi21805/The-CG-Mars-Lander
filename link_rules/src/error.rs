@@ -38,8 +38,8 @@ impl SpannedError {
     }
 }
 
-/// What is wrong. The lexer and the parser raise all of these, as the
-/// parser resolves names while it reads.
+/// What is wrong. The parser raises all of these, as it resolves names
+/// while it reads.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ErrorKind {
     /// The text doesn't match the grammar.
@@ -48,10 +48,10 @@ pub(crate) enum ErrorKind {
         /// What may come next, such as "a link".
         &'static str,
     ),
-    /// A punctuation mark is missing.
+    /// A punctuation mark or keyword is missing.
     #[error("expected `{0}`")]
     ExpectedMark(
-        /// The mark, such as `;`.
+        /// The mark or keyword, such as `;`.
         &'static str,
     ),
     /// A character that starts no token, such as `%` or a lone `-`.
