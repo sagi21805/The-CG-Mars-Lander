@@ -3,8 +3,8 @@
    token. `on` and `concept` are reserved. *)
 
 file       = { concept | rule } ;
-concept    = "concept" name "(" name ")" block ;
-rule       = name "on" links branch { "|" branch } ";" ;
+concept    = "concept" ":" name "(" name ")" block ;
+rule       = name ":" "on" "(" links ")" branch { "|" branch } ";" ;
 branch     = block "=>" relation ;
 block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
 

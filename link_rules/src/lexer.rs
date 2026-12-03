@@ -159,7 +159,7 @@ fn leading(text: &str, belongs: impl Fn(char) -> bool) -> &str {
 /// Drops the whitespace and `//` comments that start `text`.
 fn after_trivia(mut text: &str) -> &str {
     loop {
-        text = text.trim_ascii_start();
+        text = text.trim_start();
         let Some(comment) = text.strip_prefix("//") else {
             return text;
         };

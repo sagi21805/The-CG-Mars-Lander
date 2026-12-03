@@ -128,14 +128,15 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
         }
     }
 
-    /// `"concept" name "(" name ")" block`. Its walk is kept for the rules
-    /// below, which call it.
+    /// `"concept" ":" name "(" name ")" block`. Its walk is kept for the
+    /// rules below, which call it.
     fn concept(&mut self) -> Result<(), CompileError> {
         self.expect(TokenKind::Concept)?;
+        self.expect(TokenKind::Colon)?;
         let name = self.declared_name()?;
         self.expect(TokenKind::OpenParen)?;
         let parameter = self.name()?;
-        // `concept noun(words)` would make the input and the output one
+        // `concept:noun(words)` would make the input and the output one
         // name.
         if matches!(parameter.text, "words" | "quantity") {
             return Err(self.error(
@@ -156,11 +157,14 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
         Ok(())
     }
 
-    /// `name "on" links branch { "|" branch } ";"`
+    /// `name ":" "on" "(" links ")" branch { "|" branch } ";"`
     fn rule(&mut self) -> Result<Rule<R>, CompileError> {
         self.declared_name()?;
+        self.expect(TokenKind::Colon)?;
         self.expect(TokenKind::On)?;
+        self.expect(TokenKind::OpenParen)?;
         let anchor = self.links()?;
+        self.expect(TokenKind::CloseParen)?;
         let branches = self.separated(TokenKind::Pipe, Self::branch)?;
         self.expect(TokenKind::Semicolon)?;
         Ok(Rule { anchor, branches })
@@ -339,7 +343,7 @@ impl<'s, R: LinkRelation> Parser<'s, R> {
         if subscript.len() > SUBSCRIPT_POSITIONS {
             return Err(self.error(next.at, ErrorKind::SubscriptTooLong));
         }
-        let relation = relation_named(code).ok_or_else(|| {
+        let relation = R::from_code(code).ok_or_else(|| {
             self.error(next.at, ErrorKind::UnknownLink(code.to_owned()))
         })?;
         Ok(match exact {
@@ -486,14 +490,4 @@ struct Name<'s> {
     text: &'s str,
     /// The byte where it starts.
     at: usize,
-}
-
-/// The relation whose code is `code`. Idioms (`_I`) can't be named.
-fn relation_named<R: LinkRelation>(code: &str) -> Option<R> {
-    // `from_number` gives the idiom relation past the last code, so this
-    // ends.
-    (0..)
-        .map(R::from_number)
-        .take_while(|relation| relation.code() != "_I")
-        .find(|relation| relation.code() == code)
 }
