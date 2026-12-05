@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use link_grammar::LinkRelation;
 
-use crate::ast::{
-    Argument, Declaration, File, ItemConcept, ItemRule, RelationCall,
-};
+use crate::ast::{Argument, Declaration, File, ItemConcept, ItemRule};
 use crate::error::{CompileError, ErrorKind, SpannedError};
-use crate::hir::{ConceptSlots, Hir, Origin, Output, Quantifier, Rule};
+use crate::hir::{
+    ConceptCall, Move, Origin, Path, Quantifier, Rule, Slot, Trip, Walk,
+};
 use crate::parse::ParseStream;
 use crate::scope::{Saved, Scope};
 use crate::token::Ident;
@@ -30,7 +30,7 @@ struct Lowering<'s, R: LinkRelation> {
     declared: BTreeSet<&'s str>,
     /// The walk of each concept, for the rules below to call. A
     /// `BTreeMap`, so nothing depends on hash order.
-    concepts: BTreeMap<&'s str, Hir<R>>,
+    concepts: BTreeMap<&'s str, Walk<R, Slot>>,
 }
 
 impl<'s, R: LinkRelation> Lowering<'s, R> {
@@ -99,32 +99,19 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         self.declare(item.name)?;
         let mut scope = Scope::rule();
         let walk = item.walk.resolve(&mut scope)?;
-        let (calls, output) = self.relation(item.relation, &mut scope)?;
-        Ok(Rule {
-            anchor: item.anchor.0,
-            path: Hir::sequence(vec![walk, calls]),
-            output,
-        })
-    }
-
-    /// What the relation builds, and the walk that runs its concepts.
-    fn relation(
-        &self,
-        relation: RelationCall<'s>,
-        scope: &mut Scope<'s>,
-    ) -> Result<(Hir<R>, Output), SpannedError> {
-        let calls = relation
+        let arguments = item
+            .relation
             .arguments
             .into_iter()
-            .map(|argument| self.argument(argument, scope))
-            .collect::<Result<Vec<_>, _>>()?;
-        let (walks, arguments) = calls.into_iter().unzip();
-        let output = Output {
-            kind: relation.kind,
+            .map(|argument| self.argument(argument, &mut scope))
+            .collect::<Result<_, _>>()?;
+        Ok(Rule {
+            anchor: item.anchor.0,
+            walk,
+            relation: item.relation.kind,
             arguments,
             slots: scope.slots(),
-        };
-        Ok((Hir::sequence(walks), output))
+        })
     }
 
     /// A call of a concept declared above, from a saved word.
@@ -132,7 +119,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         &self,
         argument: Argument<'s>,
         scope: &mut Scope<'s>,
-    ) -> Result<(Hir<R>, ConceptSlots), SpannedError> {
+    ) -> Result<ConceptCall<R>, SpannedError> {
         let concept = argument.concept;
         let Some(body) = self.concepts.get(concept.text) else {
             let kind = ErrorKind::UnknownConcept(concept.text.to_owned());
@@ -143,43 +130,107 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
     }
 }
 
-impl<'s, R: LinkRelation> Hir<R, Ident<'s>> {
+impl<'s, R: LinkRelation> Walk<R, Ident<'s>> {
     /// The same walk with slots for names, which are visited in the order
-    /// they're written. Fails on a name used before it is saved, and on
-    /// `^` in a concept.
+    /// they're written. Fails on a name used before it is saved.
     pub(crate) fn resolve(
         &self,
         scope: &mut Scope<'s>,
-    ) -> Result<Hir<R>, SpannedError> {
+    ) -> Result<Walk<R, Slot>, SpannedError> {
+        let trips = self
+            .trips
+            .iter()
+            .map(|trip| trip.resolve(scope))
+            .collect::<Result<_, _>>()?;
+        Ok(Walk { trips })
+    }
+}
+
+impl<'s, R: LinkRelation> Trip<R, Ident<'s>> {
+    /// The same trip with slots for names.
+    fn resolve(
+        &self,
+        scope: &mut Scope<'s>,
+    ) -> Result<Trip<R, Slot>, SpannedError> {
+        Ok(Trip {
+            origin: self.origin.resolve(scope)?,
+            path: self.path.resolve(scope)?,
+        })
+    }
+}
+
+impl<'s> Origin<Ident<'s>> {
+    /// The same origin with a slot for its name.
+    fn resolve(
+        self,
+        scope: &mut Scope<'s>,
+    ) -> Result<Origin<Slot>, SpannedError> {
+        match self {
+            Self::Anchor(end) => Ok(Origin::Anchor(end)),
+            Self::Saved(name) => scope.saved_slot(name).map(Origin::Saved),
+        }
+    }
+}
+
+impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
+    /// The same path with slots for names.
+    fn resolve(
+        &self,
+        scope: &mut Scope<'s>,
+    ) -> Result<Path<R, Slot>, SpannedError> {
+        self.0
+            .iter()
+            .map(|part| part.resolve(scope))
+            .collect::<Result<_, _>>()
+            .map(Path)
+    }
+
+    /// This path with slots for names, as the body of a repetition. When
+    /// `quantifier` allows no copies, what it saves doesn't count
+    /// afterwards.
+    fn resolve_repeated(
+        &self,
+        quantifier: Quantifier,
+        scope: &mut Scope<'s>,
+    ) -> Result<Path<R, Slot>, SpannedError> {
+        let before = scope.saved.clone();
+        let path = self.resolve(scope)?;
+        if quantifier.min == 0 {
+            scope.saved = before;
+        }
+        Ok(path)
+    }
+}
+
+impl<'s, R: LinkRelation> Move<R, Ident<'s>> {
+    /// The same move with slots for names.
+    fn resolve(
+        &self,
+        scope: &mut Scope<'s>,
+    ) -> Result<Move<R, Slot>, SpannedError> {
         Ok(match self {
-            Self::Origin(origin) => Hir::Origin(origin.resolve(scope)?),
-            Self::Step { link, end } => Hir::Step {
+            Self::Step { link, end } => Move::Step {
                 link: *link,
                 end: *end,
             },
-            Self::Save(name) => Hir::Save(scope.save(*name)?),
-            Self::Sequence(parts) => Hir::Sequence(
-                parts
-                    .iter()
-                    .map(|part| part.resolve(scope))
-                    .collect::<Result<_, _>>()?,
-            ),
+            Self::Save(name) => Move::Save(scope.save(*name)?),
             Self::Choice(alternatives) => {
-                Self::resolve_choice(alternatives, scope)?
+                Move::Choice(Self::resolve_choice(alternatives, scope)?)
             }
-            Self::Repeat { item, quantifier } => {
-                item.resolve_repeated(*quantifier, scope)?
-            }
+            Self::Repeat { path, quantifier } => Move::Repeat {
+                path: path.resolve_repeated(*quantifier, scope)?,
+                quantifier: *quantifier,
+            },
         })
     }
 
-    /// The choice of `alternatives`, each starting from what was saved
-    /// before it. Afterwards, a name counts as saved only when every
+    /// `alternatives` with slots for names, each starting from what was
+    /// saved before it. Afterwards, a name counts as saved only when every
     /// alternative saved it.
     fn resolve_choice(
-        alternatives: &[Self],
+        alternatives: &[Path<R, Ident<'s>>],
         scope: &mut Scope<'s>,
-    ) -> Result<Hir<R>, SpannedError> {
+    ) -> Result<Vec<Path<R, Slot>>, SpannedError> {
         let before = scope.saved.clone();
         let mut common: Option<Saved> = None;
         let mut resolved = Vec::new();
@@ -192,39 +243,6 @@ impl<'s, R: LinkRelation> Hir<R, Ident<'s>> {
             }
         }
         scope.saved = common.expect("a choice has an alternative");
-        Ok(Hir::Choice(resolved))
-    }
-
-    /// This, repeated as `quantifier` says. When it allows no copies,
-    /// what this saves doesn't count afterwards.
-    fn resolve_repeated(
-        &self,
-        quantifier: Quantifier,
-        scope: &mut Scope<'s>,
-    ) -> Result<Hir<R>, SpannedError> {
-        let before = scope.saved.clone();
-        let item = self.resolve(scope)?;
-        if quantifier.min == 0 {
-            scope.saved = before;
-        }
-        Ok(item.repeated(quantifier))
-    }
-}
-
-impl<'s> Origin<Ident<'s>> {
-    /// The same origin with a slot for its name.
-    fn resolve(
-        self,
-        scope: &mut Scope<'s>,
-    ) -> Result<Origin, SpannedError> {
-        match self {
-            Self::Anchor { end, at } if scope.allows_anchor() => {
-                Ok(Origin::Anchor { end, at })
-            }
-            Self::Anchor { at, .. } => {
-                Err(SpannedError::new(at, ErrorKind::AnchorInConcept))
-            }
-            Self::Saved(name) => scope.saved_slot(name).map(Origin::Saved),
-        }
+        Ok(resolved)
     }
 }

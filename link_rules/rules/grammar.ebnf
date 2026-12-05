@@ -7,7 +7,7 @@ concept    = "concept" ":" name "(" name ")" block ;
 rule       = name "(" links ")" block "=>" relation ";" ;
 block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
 
-trip       = origin { postfix } [ "->" sequence ] ;
+trip       = origin { ":" name } [ "->" sequence ] ;
 origin     = "^" end | "@" name ;            (* starting link, saved word *)
 
 choice     = sequence { "|" sequence } ;     (* left side has priority *)
@@ -42,6 +42,7 @@ digit         = "0" | ... | "9" ;
      starts a range quantifier instead. Links and a concept's parameter
      take no quantifier, so a `{` after them always starts a block.
    - Every trip starts at an origin, so a walk always stands on a word.
+     Only saves, not quantifiers, may follow an origin.
    - Trips run in written order. A list of links, and `|`, give priority to
      what is written first. Quantifiers are greedy, and postfixes apply
      left to right.

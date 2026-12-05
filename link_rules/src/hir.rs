@@ -1,35 +1,38 @@
 //! The tree form of a rules file, as `regex-syntax`'s `Hir` is for a
-//! regex. The parser builds walks with names. In the checked form, which
-//! the compiler reads, names are slots and every concept a relation names
-//! is inlined into its rule.
+//! regex. Its types follow the grammar. A walk is trips, a trip is an
+//! origin and a path, and a path is moves. The parser builds walks with
+//! names. In the checked form, which the compiler reads, names are slots
+//! and every concept a relation names is inlined into its rule.
 
 use conceptual_graphs::RelationKind;
 use link_grammar::LinkRelation;
 
 use crate::link_pattern::LinkPattern;
 
-/// A rule with every name resolved.
+/// A rule with every name resolved, and the relation it builds.
 #[derive(Debug)]
 pub(crate) struct Rule<R: LinkRelation> {
     /// The patterns a starting link may match.
     pub anchor: Vec<LinkPattern<R>>,
-    /// The written walk, then the walk of each concept the relation
-    /// names.
-    pub path: Hir<R>,
-    /// The relation a successful walk produces.
-    pub output: Output,
+    /// The written walk.
+    pub walk: Walk<R, Slot>,
+    /// Which relation.
+    pub relation: RelationKind,
+    /// The concept of each field in order, walked after `walk`.
+    pub arguments: Vec<ConceptCall<R>>,
+    /// How many slots the rule uses, its concepts' included, to size its
+    /// captures.
+    pub slots: u16,
 }
 
-/// The relation a rule builds.
+/// A concept inlined into a rule, with the slots its walk saves to.
 #[derive(Debug)]
-pub(crate) struct Output {
-    /// Which relation.
-    pub kind: RelationKind,
-    /// For each field in order, where its concept's words are.
-    pub arguments: Vec<ConceptSlots>,
-    /// How many slots the rule uses, its concepts' included, to size
-    /// its captures.
-    pub slots: u16,
+pub(crate) struct ConceptCall<R: LinkRelation> {
+    /// A trip that saves the caller's word as the parameter, then the
+    /// concept's trips.
+    pub walk: Walk<R, Slot>,
+    /// Where the walk leaves the concept's words.
+    pub slots: ConceptSlots,
 }
 
 /// Where an inlined concept left its words.
@@ -41,109 +44,155 @@ pub(crate) struct ConceptSlots {
     pub quantity: Slot,
 }
 
-/// A walk over a linkage, as a regex over its moves. `N` is how it refers
-/// to a saved word.
+/// A block, which is trips in written order. `N` is how it refers to a
+/// saved word.
 #[derive(Debug)]
-pub(crate) enum Hir<R: LinkRelation, N = Slot> {
-    /// Goes to the word where a trip starts.
-    Origin(Origin<N>),
+pub(crate) struct Walk<R: LinkRelation, N> {
+    /// The trips, in written order.
+    pub trips: Vec<Trip<R, N>>,
+}
+
+/// A path from an origin. The names saved at the origin are the first
+/// moves of the path.
+///
+/// `^.L:subj->S.R` -> origin `^.L`, path `:subj`, `S.R`
+#[derive(Debug)]
+pub(crate) struct Trip<R: LinkRelation, N> {
+    /// The word the trip starts at.
+    pub origin: Origin<N>,
+    /// The moves from there.
+    pub path: Path<R, N>,
+}
+
+/// Where a trip starts.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Origin<N> {
+    /// An end of the starting link. Only rules have one.
+    Anchor(LinkEnd),
+    /// The latest word saved to a name.
+    Saved(N),
+}
+
+/// Moves in order, each from the word the one before landed on.
+#[derive(Debug)]
+pub(crate) struct Path<R: LinkRelation, N>(pub Vec<Move<R, N>>);
+
+impl<R: LinkRelation, N> Path<R, N> {
+    /// `paths` one after the other.
+    pub(crate) fn joined(paths: impl IntoIterator<Item = Self>) -> Self {
+        Self(paths.into_iter().flat_map(|path| path.0).collect())
+    }
+
+    /// One of `alternatives`, in priority order, or the alternative
+    /// itself when there is one.
+    pub(crate) fn choice(alternatives: Vec<Self>) -> Self {
+        match <[Self; 1]>::try_from(alternatives) {
+            Ok([alternative]) => alternative,
+            Err(alternatives) => Self(vec![Move::Choice(alternatives)]),
+        }
+    }
+
+    /// This path, repeated as `quantifier` says.
+    pub(crate) fn repeated(self, quantifier: Quantifier) -> Self {
+        Self(vec![Move::Repeat {
+            path: self,
+            quantifier,
+        }])
+    }
+}
+
+/// One move of a path, as a regex over a linkage's links.
+#[derive(Debug)]
+pub(crate) enum Move<R: LinkRelation, N> {
     /// Follows one link from the current word.
     Step {
         /// The label the link must match.
         link: LinkPattern<R>,
         /// The end of the link to land on.
-        end: End,
+        end: LinkEnd,
     },
     /// Saves the current word to a name.
     Save(N),
-    /// Parts that all match, in order.
-    Sequence(Vec<Self>),
-    /// Alternatives, in priority order.
-    Choice(Vec<Self>),
+    /// Two or more alternatives, in priority order.
+    Choice(Vec<Path<R, N>>),
     /// Greedy repetition.
     Repeat {
         /// What repeats.
-        item: Box<Self>,
+        path: Path<R, N>,
         /// How many times.
         quantifier: Quantifier,
     },
 }
 
-impl<R: LinkRelation, N> Hir<R, N> {
-    /// The parts in order, or the part itself when there is one.
-    pub(crate) fn sequence(parts: Vec<Self>) -> Self {
-        match <[Self; 1]>::try_from(parts) {
-            Ok([part]) => part,
-            Err(parts) => Self::Sequence(parts),
-        }
-    }
-
-    /// The alternatives in order, or the one itself when there is one.
-    pub(crate) fn choice(alternatives: Vec<Self>) -> Self {
-        match <[Self; 1]>::try_from(alternatives) {
-            Ok([alternative]) => alternative,
-            Err(alternatives) => Self::Choice(alternatives),
-        }
-    }
-
-    /// This, repeated as `quantifier` says.
-    pub(crate) fn repeated(self, quantifier: Quantifier) -> Self {
-        Self::Repeat {
-            item: Box::new(self),
-            quantifier,
-        }
-    }
-}
-
-impl<R: LinkRelation> Hir<R> {
+impl<R: LinkRelation> Walk<R, Slot> {
     /// The same walk with every slot moved up by `base`, to inline a
     /// concept.
     ///
     /// `@head:words` with base 3 -> `@3:4`
     pub(crate) fn shifted(&self, base: u16) -> Self {
+        Self {
+            trips: self
+                .trips
+                .iter()
+                .map(|trip| trip.shifted(base))
+                .collect(),
+        }
+    }
+}
+
+impl<R: LinkRelation> Trip<R, Slot> {
+    /// The same trip with every slot moved up by `base`.
+    fn shifted(&self, base: u16) -> Self {
+        Self {
+            origin: self.origin.shifted(base),
+            path: self.path.shifted(base),
+        }
+    }
+}
+
+impl Origin<Slot> {
+    /// The same origin with its slot moved up by `base`.
+    fn shifted(self, base: u16) -> Self {
         match self {
-            Self::Origin(Origin::Saved(slot)) => {
-                Self::Origin(Origin::Saved(slot.shifted(base)))
-            }
-            Self::Origin(origin) => Self::Origin(*origin),
+            Self::Anchor(end) => Self::Anchor(end),
+            Self::Saved(slot) => Self::Saved(slot.shifted(base)),
+        }
+    }
+}
+
+impl<R: LinkRelation> Path<R, Slot> {
+    /// The same path with every slot moved up by `base`.
+    fn shifted(&self, base: u16) -> Self {
+        Self(self.0.iter().map(|part| part.shifted(base)).collect())
+    }
+}
+
+impl<R: LinkRelation> Move<R, Slot> {
+    /// The same move with every slot moved up by `base`.
+    fn shifted(&self, base: u16) -> Self {
+        match self {
             Self::Step { link, end } => Self::Step {
                 link: *link,
                 end: *end,
             },
             Self::Save(slot) => Self::Save(slot.shifted(base)),
-            Self::Sequence(parts) => Self::Sequence(
-                parts.iter().map(|part| part.shifted(base)).collect(),
-            ),
             Self::Choice(alternatives) => Self::Choice(
                 alternatives
                     .iter()
                     .map(|alternative| alternative.shifted(base))
                     .collect(),
             ),
-            Self::Repeat { item, quantifier } => {
-                item.shifted(base).repeated(*quantifier)
-            }
+            Self::Repeat { path, quantifier } => Self::Repeat {
+                path: path.shifted(base),
+                quantifier: *quantifier,
+            },
         }
     }
 }
 
-/// Where a trip starts.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Origin<N = Slot> {
-    /// An end of the starting link. Only rules have one.
-    Anchor {
-        /// Which end.
-        end: End,
-        /// The byte of the `^`, for the error when a concept has one.
-        at: usize,
-    },
-    /// The latest word saved to a name.
-    Saved(N),
-}
-
 /// Which end of a link a step lands on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum End {
+pub(crate) enum LinkEnd {
     /// `.L`, the link's left word.
     Left,
     /// `.R`, the link's right word.

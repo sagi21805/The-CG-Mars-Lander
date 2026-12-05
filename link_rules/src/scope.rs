@@ -7,7 +7,9 @@ use std::collections::BTreeSet;
 use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::{ConceptSlots, Hir, Origin, Slot};
+use crate::hir::{
+    ConceptCall, ConceptSlots, Move, Origin, Path, Slot, Trip, Walk,
+};
 use crate::token::Ident;
 
 /// A concept's slots, in this order. Inlining moves them past the slots
@@ -80,11 +82,6 @@ impl<'s> Scope<'s> {
     /// How many slots the scope uses.
     pub(crate) fn slots(&self) -> u16 { Slot::new(self.names.len()).0 }
 
-    /// Whether a trip may start from `^`.
-    pub(crate) fn allows_anchor(&self) -> bool {
-        self.kind == ScopeKind::Rule
-    }
-
     /// Whether a concept is sure to save `words`.
     pub(crate) fn saves_words(&self) -> bool { self.saved.contains(WORDS) }
 
@@ -119,31 +116,36 @@ impl<'s> Scope<'s> {
     /// A call of the concept whose walk is `body`, from the word saved to
     /// `word`. The concept gets fresh slots after the rule's.
     ///
-    /// `noun(subj) -> @subj:p, <noun's body with slots p, w, q>`
+    /// `noun(subj) -> @subj:p, <noun's trips with slots p, w, q>`
     pub(crate) fn call<R: LinkRelation>(
         &mut self,
-        body: &Hir<R>,
+        body: &Walk<R, Slot>,
         word: Slot,
-    ) -> (Hir<R>, ConceptSlots) {
+    ) -> ConceptCall<R> {
         let base = self.slots();
         self.names.extend([""; CONCEPT_NAMES.len()]);
-        let walk = Hir::sequence(vec![
-            Hir::Origin(Origin::Saved(word)),
-            Hir::Save(PARAMETER.shifted(base)),
-            body.shifted(base),
-        ]);
-        let slots = ConceptSlots {
-            words: WORDS.shifted(base),
-            quantity: QUANTITY.shifted(base),
+        let parameter = Trip {
+            origin: Origin::Saved(word),
+            path: Path(vec![Move::Save(PARAMETER.shifted(base))]),
         };
-        (walk, slots)
+        let mut walk = Walk {
+            trips: vec![parameter],
+        };
+        walk.trips.extend(body.shifted(base).trips);
+        ConceptCall {
+            walk,
+            slots: ConceptSlots {
+                words: WORDS.shifted(base),
+                quantity: QUANTITY.shifted(base),
+            },
+        }
     }
 }
 
 /// What the scope belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScopeKind {
-    /// A rule, which numbers each new name and may use `^`.
+    /// A rule, which numbers each new name.
     Rule,
     /// A concept, which names only its parameter, `words` and `quantity`.
     Concept,

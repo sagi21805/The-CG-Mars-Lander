@@ -4,10 +4,14 @@
 //! An instruction runs, then the next one does, unless it is a `Split`,
 //! a `Jmp` or an end.
 
+use conceptual_graphs::RelationKind;
 use link_grammar::LinkRelation;
 
 use crate::error::CompileError;
-use crate::hir::{End, Hir, Origin, Output, Quantifier, Rule, Slot};
+use crate::hir::{
+    ConceptSlots, LinkEnd, Move, Origin, Path, Quantifier, Rule, Slot,
+    Walk,
+};
 use crate::link_pattern::LinkPattern;
 use crate::lower::lower;
 
@@ -43,6 +47,15 @@ impl<R: LinkRelation> Program<R> {
     }
 }
 
+/// The relation a rule builds once its walk matches.
+#[derive(Debug)]
+pub(crate) struct Output {
+    /// Which relation.
+    pub kind: RelationKind,
+    /// For each field in order, where its concept's words are.
+    pub arguments: Vec<ConceptSlots>,
+}
+
 /// What the matcher needs to try one rule.
 #[derive(Debug)]
 pub(crate) struct RuleEntry<R: LinkRelation> {
@@ -50,6 +63,8 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
     pub anchor: Vec<LinkPattern<R>>,
     /// The first instruction.
     pub start: InstructionId,
+    /// How many names the rule saves, to size the captures.
+    pub slots: u16,
     /// What the rule builds once its walk matches.
     pub output: Output,
 }
@@ -61,13 +76,13 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
 #[derive(Debug)]
 pub(crate) enum Instruction<R: LinkRelation> {
     /// Goes to a word without following a link.
-    Origin(Origin),
+    Origin(Origin<Slot>),
     /// Follows one link.
     Step {
         /// The label the link must match.
         link: LinkPattern<R>,
         /// The end of the link to land on.
-        end: End,
+        end: LinkEnd,
     },
     /// Saves the current word.
     Save(Slot),
@@ -92,7 +107,6 @@ impl InstructionId {
         usize::try_from(self.0).expect("a `u32` fits in a `usize`")
     }
 }
-
 /// Builds the instructions while walking the HIR. It emits
 /// forwards, and fills in a `Split` or a `Jmp` once it knows the target.
 struct Compiler<R: LinkRelation> {
@@ -130,45 +144,60 @@ impl<R: LinkRelation> Compiler<R> {
         }
     }
 
-    /// `rule`'s walk, then `Match`.
+    /// `rule`'s walk, then each concept's walk, then `Match`.
+    ///
+    /// `path ; concept1 ; concept2 ; match`
     fn rule(&mut self, rule: Rule<R>) -> RuleEntry<R> {
         let start = self.next_id();
-        self.emit(&rule.path);
+        self.walk(&rule.walk);
+        for argument in &rule.arguments {
+            self.walk(&argument.walk);
+        }
         self.push(Instruction::Match);
+        let arguments =
+            rule.arguments.iter().map(|argument| argument.slots);
         RuleEntry {
             anchor: rule.anchor,
             start,
-            output: rule.output,
+            slots: rule.slots,
+            output: Output {
+                kind: rule.relation,
+                arguments: arguments.collect(),
+            },
         }
     }
 
-    /// Emits the instructions of `hir`.
-    fn emit(&mut self, hir: &Hir<R>) {
-        match hir {
-            Hir::Origin(origin) => {
-                self.push(Instruction::Origin(*origin));
-            }
-            Hir::Step { link, end } => {
-                self.push(Instruction::Step {
-                    link: *link,
-                    end: *end,
-                });
-            }
-            Hir::Save(slot) => {
-                self.push(Instruction::Save(*slot));
-            }
-            Hir::Sequence(parts) => {
-                parts.iter().for_each(|part| self.emit(part));
-            }
-            Hir::Choice(alternatives) => self.choice(alternatives),
-            Hir::Repeat {
-                item,
-                quantifier: Quantifier { min, max },
-            } => {
-                (0..*min).for_each(|_| self.emit(item));
-                match max {
-                    None => self.star(item),
-                    Some(max) => self.optional(item, max - min),
+    /// Emits each trip of `walk` as its origin, then its path.
+    fn walk(&mut self, walk: &Walk<R, Slot>) {
+        for trip in &walk.trips {
+            self.push(Instruction::Origin(trip.origin));
+            self.path(&trip.path);
+        }
+    }
+
+    /// Emits the moves of `path` in order.
+    fn path(&mut self, path: &Path<R, Slot>) {
+        for part in &path.0 {
+            match part {
+                Move::Step { link, end } => {
+                    self.push(Instruction::Step {
+                        link: *link,
+                        end: *end,
+                    });
+                }
+                Move::Save(slot) => {
+                    self.push(Instruction::Save(*slot));
+                }
+                Move::Choice(alternatives) => self.choice(alternatives),
+                Move::Repeat {
+                    path,
+                    quantifier: Quantifier { min, max },
+                } => {
+                    (0..*min).for_each(|_| self.path(path));
+                    match max {
+                        None => self.star(path),
+                        Some(max) => self.optional(path, max - min),
+                    }
                 }
             }
         }
@@ -178,7 +207,7 @@ impl<R: LinkRelation> Compiler<R> {
     /// over the rest when it is done.
     ///
     /// `a | b -> split L1, L2 ; L1: a ; jmp L3 ; L2: b ; L3:`
-    fn choice(&mut self, alternatives: &[Hir<R>]) {
+    fn choice(&mut self, alternatives: &[Path<R, Slot>]) {
         let split = self.push(Instruction::Split(Vec::new()));
         let mut starts = Vec::new();
         let mut exits = Vec::new();
@@ -188,7 +217,7 @@ impl<R: LinkRelation> Compiler<R> {
                 exits.push(self.push(Instruction::Jmp(split)));
             }
             starts.push(self.next_id());
-            self.emit(alternative);
+            self.path(alternative);
         }
         let end = self.next_id();
         self.patch(split, Instruction::Split(starts));
@@ -200,9 +229,9 @@ impl<R: LinkRelation> Compiler<R> {
     /// `x*`, greedy, so the body comes first.
     ///
     /// `x* -> L1: split L2, L3 ; L2: x ; jmp L1 ; L3:`
-    fn star(&mut self, item: &Hir<R>) {
+    fn star(&mut self, path: &Path<R, Slot>) {
         let split = self.push(Instruction::Split(Vec::new()));
-        self.emit(item);
+        self.path(path);
         self.push(Instruction::Jmp(split));
         let end = self.next_id();
         self.patch(split, Instruction::Split(vec![split.next(), end]));
@@ -212,11 +241,11 @@ impl<R: LinkRelation> Compiler<R> {
     /// to the end.
     ///
     /// `x{0,2} -> split L1, L3 ; L1: x ; split L2, L3 ; L2: x ; L3:`
-    fn optional(&mut self, item: &Hir<R>, count: u32) {
+    fn optional(&mut self, path: &Path<R, Slot>, count: u32) {
         let splits: Vec<_> = (0..count)
             .map(|_| {
                 let split = self.push(Instruction::Split(Vec::new()));
-                self.emit(item);
+                self.path(path);
                 split
             })
             .collect();

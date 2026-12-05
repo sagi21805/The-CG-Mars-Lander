@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 use conceptual_graphs::{Concept, Context, FoundRelation};
 use link_grammar::{Language, Link, LinkRelation, Linkage, Word};
 
-use crate::hir::{ConceptSlots, End, Origin, Output, Slot};
+use crate::hir::{ConceptSlots, LinkEnd, Origin, Slot};
 use crate::link_pattern::LinkPattern;
-use crate::nfa::{Instruction, InstructionId, Program, RuleEntry};
+use crate::nfa::{Instruction, InstructionId, Output, Program, RuleEntry};
 
 impl<R: LinkRelation> Program<R> {
     /// The relations the rules find in `linkage`, grouped by rule in file
@@ -54,12 +54,12 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
         &self,
         word: usize,
         pattern: LinkPattern<L::Relation>,
-        end: End,
+        end: LinkEnd,
     ) -> impl Iterator<Item = usize> {
         self.links.iter().filter_map(move |link| {
             let (from, to) = match end {
-                End::Right => (link.left, link.right),
-                End::Left => (link.right, link.left),
+                LinkEnd::Right => (link.left, link.right),
+                LinkEnd::Left => (link.right, link.left),
             };
             (from == word && pattern.matches(link.label())).then_some(to)
         })
@@ -94,7 +94,7 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
         let start = Position {
             pc: rule.start,
             word: link.left,
-            captures: Captures::new(rule.output.slots),
+            captures: Captures::new(rule.slots),
         };
         let captures = Walk::new(self, link).run(start)?;
         Some(self.relation(&rule.output, &captures))
@@ -188,12 +188,14 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
     }
 
     /// The word `origin` goes to.
-    fn origin_word(&self, origin: Origin, captures: &Captures) -> usize {
+    fn origin_word(
+        &self,
+        origin: Origin<Slot>,
+        captures: &Captures,
+    ) -> usize {
         match origin {
-            Origin::Anchor { end: End::Left, .. } => self.anchor.left,
-            Origin::Anchor {
-                end: End::Right, ..
-            } => self.anchor.right,
+            Origin::Anchor(LinkEnd::Left) => self.anchor.left,
+            Origin::Anchor(LinkEnd::Right) => self.anchor.right,
             Origin::Saved(slot) => captures
                 .last(slot)
                 .expect("resolving checked that the name is saved"),
@@ -206,7 +208,7 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         &mut self,
         at: &Position,
         pattern: LinkPattern<L::Relation>,
-        end: End,
+        end: LinkEnd,
     ) -> Option<Captures> {
         let matcher = self.matcher;
         matcher.reached(at.word, pattern, end).find_map(|word| {

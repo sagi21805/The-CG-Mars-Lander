@@ -1,6 +1,7 @@
 //! A rules file as written, and how each of its parts reads itself, in the
 //! order of `rules/grammar.ebnf`. Declarations have their own types. A
-//! walk is read straight into the [`Hir`], with names where the slots go.
+//! walk is read straight into the HIR's [`Walk`], with names where the
+//! slots go.
 //!
 //! Parsing checks what one node can tell alone. [`lower`](crate::lower)
 //! checks the rest.
@@ -9,15 +10,12 @@ use conceptual_graphs::RelationKind;
 use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::{End, Hir, Origin, Quantifier};
+use crate::hir::{LinkEnd, Move, Origin, Path, Quantifier, Trip, Walk};
 use crate::link_pattern::{LinkPattern, Matching, SUBSCRIPT_POSITIONS};
 use crate::parse::{
     Braced, Bracketed, Parenthesized, Parse, ParseStream, Punctuated,
 };
 use crate::token::{Digits, Ident, UpperWord};
-
-/// A walk as written, with names where the slots go.
-pub(crate) type Walk<'s, R> = Hir<R, Ident<'s>>;
 
 /// `{ concept | rule }`
 pub(crate) struct File<'s, R: LinkRelation> {
@@ -62,7 +60,7 @@ pub(crate) struct ItemConcept<'s, R: LinkRelation> {
     /// The name of the word the caller passes.
     pub parameter: Ident<'s>,
     /// Its walk.
-    pub body: Walk<'s, R>,
+    pub body: Walk<R, Ident<'s>>,
 }
 
 /// A concept, if `concept` comes next.
@@ -74,7 +72,7 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<ItemConcept<'s, R>> {
         input.parse::<Token![:]>()?;
         let name = input.parse()?;
         let Parenthesized(parameter) = input.parse()?;
-        let body = block(input)?;
+        let body = block::<_, SavedOrigin>(input)?;
         Ok(Some(ItemConcept {
             name,
             parameter,
@@ -90,7 +88,7 @@ pub(crate) struct ItemRule<'s, R: LinkRelation> {
     /// The patterns a starting link may match.
     pub anchor: Links<R>,
     /// The written walk.
-    pub walk: Walk<'s, R>,
+    pub walk: Walk<R, Ident<'s>>,
     /// What a successful walk builds.
     pub relation: RelationCall<'s>,
 }
@@ -102,7 +100,7 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<ItemRule<'s, R>> {
             return Ok(None);
         };
         let Parenthesized(anchor) = input.parse()?;
-        let walk = block(input)?;
+        let walk = block::<_, Origin<_>>(input)?;
         input.parse::<Token![=>]>()?;
         let relation = input.parse()?;
         input.parse::<Token![;]>()?;
@@ -115,35 +113,38 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<ItemRule<'s, R>> {
     }
 }
 
-/// `"{" trip { "," trip } "}"`
-fn block<'s, R: LinkRelation>(
+/// `"{" trip { "," trip } "}"`, whose trips start at an `O`.
+fn block<'s, R: LinkRelation, O: Parse<'s> + Into<Origin<Ident<'s>>>>(
     input: &mut ParseStream<'s>,
-) -> Result<Walk<'s, R>, SpannedError> {
+) -> Result<Walk<R, Ident<'s>>, SpannedError> {
     let Braced(trips) = Braced::parse_with(input, |input| {
-        Punctuated::<_, Token![,]>::parse_with(input, trip)
+        Punctuated::<_, Token![,]>::parse_with(input, trip::<R, O>)
     })?;
-    Ok(Hir::sequence(trips.into_iter().collect()))
+    Ok(Walk {
+        trips: trips.into_iter().collect(),
+    })
 }
 
-/// `origin { postfix } [ "->" sequence ]`
-fn trip<'s, R: LinkRelation>(
+/// `origin { ":" name } [ "->" sequence ]`, starting at an `O`.
+fn trip<'s, R: LinkRelation, O: Parse<'s> + Into<Origin<Ident<'s>>>>(
     input: &mut ParseStream<'s>,
-) -> Result<Walk<'s, R>, SpannedError> {
-    let origin = Hir::Origin(input.parse()?);
-    let origin = postfixed(input, origin)?;
-    if !input.eat::<Token![->]>() {
-        return Ok(origin);
+) -> Result<Trip<R, Ident<'s>>, SpannedError> {
+    let origin = input.parse::<O>()?.into();
+    let mut path = Path(Vec::new());
+    while input.eat::<Token![:]>() {
+        path.0.push(Move::Save(input.parse()?));
     }
-    Ok(Hir::sequence(vec![origin, sequence(input)?]))
+    if input.eat::<Token![->]>() {
+        path.0.extend(sequence(input)?.0);
+    }
+    Ok(Trip { origin, path })
 }
 
 /// `"^" end | "@" name`
 impl<'s> Parse<'s> for Origin<Ident<'s>> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let at = input.next_at();
         if input.eat::<Token![^]>() {
-            let end = input.parse()?;
-            return Ok(Self::Anchor { end, at });
+            return input.parse().map(Self::Anchor);
         }
         if input.eat::<Token![@]>() {
             return input.parse().map(Self::Saved);
@@ -152,65 +153,87 @@ impl<'s> Parse<'s> for Origin<Ident<'s>> {
     }
 }
 
+/// `"@" name`, the only origin a concept has, because it has no starting
+/// link.
+struct SavedOrigin<'s>(Ident<'s>);
+
+impl<'s> Parse<'s> for SavedOrigin<'s> {
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
+        if input.peek::<Token![^]>() {
+            return Err(input.error(ErrorKind::AnchorInConcept));
+        }
+        input.parse::<Token![@]>()?;
+        input.parse().map(Self)
+    }
+}
+
+impl<'s> From<SavedOrigin<'s>> for Origin<Ident<'s>> {
+    fn from(SavedOrigin(name): SavedOrigin<'s>) -> Self {
+        Self::Saved(name)
+    }
+}
+
 /// `sequence { "|" sequence }`
 fn choice<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
-) -> Result<Walk<'s, R>, SpannedError> {
+) -> Result<Path<R, Ident<'s>>, SpannedError> {
     let alternatives =
         Punctuated::<_, Token![|]>::parse_with(input, sequence)?;
-    Ok(Hir::choice(alternatives.into_iter().collect()))
+    Ok(Path::choice(alternatives.into_iter().collect()))
 }
 
 /// `item { "->" item }`
 fn sequence<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
-) -> Result<Walk<'s, R>, SpannedError> {
-    let items = Punctuated::<_, Token![->]>::parse_with(input, item)?;
-    Ok(Hir::sequence(items.into_iter().collect()))
+) -> Result<Path<R, Ident<'s>>, SpannedError> {
+    Punctuated::<_, Token![->]>::parse_with(input, item).map(Path::joined)
 }
 
 /// `atom { postfix }`
 fn item<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
-) -> Result<Walk<'s, R>, SpannedError> {
-    let atom = atom(input)?;
-    postfixed(input, atom)
+) -> Result<Path<R, Ident<'s>>, SpannedError> {
+    atom(input)?.with_suffixes(input)
 }
 
 /// `links end | "(" choice ")"`. A list of links becomes a choice in list
 /// order.
 fn atom<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
-) -> Result<Walk<'s, R>, SpannedError> {
-    if let Some(Parenthesized(walk)) =
+) -> Result<Path<R, Ident<'s>>, SpannedError> {
+    if let Some(Parenthesized(path)) =
         Parenthesized::parse_optional_with(input, choice)?
     {
-        return Ok(walk);
+        return Ok(path);
     }
     if let Some(Links(links)) = input.parse()? {
         let end = input.parse()?;
-        let steps = links.into_iter().map(|link| Hir::Step { link, end });
-        return Ok(Hir::choice(steps.collect()));
+        let steps = links
+            .into_iter()
+            .map(|link| Path(vec![Move::Step { link, end }]));
+        return Ok(Path::choice(steps.collect()));
     }
     Err(input.error(ErrorKind::Expected("a step")))
 }
 
-/// `{ postfix }` applied to `walk` from left to right.
-///
-/// `x:a*` -> `(x:a)*`, `x*:a` -> `(x*):a`
-fn postfixed<'s, R: LinkRelation>(
-    input: &mut ParseStream<'s>,
-    mut walk: Walk<'s, R>,
-) -> Result<Walk<'s, R>, SpannedError> {
-    loop {
-        if input.eat::<Token![:]>() {
-            walk = Hir::sequence(vec![walk, Hir::Save(input.parse()?)]);
-            continue;
+impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
+    /// This path with the suffixes that follow it (`:name`, `?`, `*`, `+`,
+    /// `{n,m}`), applied left to right.
+    ///
+    /// `x:a*` -> `(x:a)*`, `x*:a` -> `(x*):a`
+    fn with_suffixes(
+        mut self,
+        input: &mut ParseStream<'s>,
+    ) -> Result<Self, SpannedError> {
+        loop {
+            if input.eat::<Token![:]>() {
+                self.0.push(Move::Save(input.parse()?));
+            } else if let Some(quantifier) = input.parse()? {
+                self = self.repeated(quantifier);
+            } else {
+                return Ok(self);
+            }
         }
-        let Some(quantifier) = input.parse()? else {
-            return Ok(walk);
-        };
-        walk = walk.repeated(quantifier);
     }
 }
 
@@ -265,7 +288,7 @@ impl Digits<'_> {
 }
 
 /// `".L" | ".R"`
-impl<'s> Parse<'s> for End {
+impl<'s> Parse<'s> for LinkEnd {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         if input.eat::<Token![.L]>() {
             return Ok(Self::Left);
