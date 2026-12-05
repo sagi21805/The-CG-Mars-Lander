@@ -1,7 +1,7 @@
 //! The tree form of a rules file, as `regex-syntax`'s `Hir` is for a
 //! regex. The parser builds walks with names. In the checked form, which
 //! the compiler reads, names are slots and every concept a relation names
-//! is inlined into its branch.
+//! is inlined into its rule.
 
 use conceptual_graphs::RelationKind;
 use link_grammar::LinkRelation;
@@ -13,13 +13,6 @@ use crate::link_pattern::LinkPattern;
 pub(crate) struct Rule<R: LinkRelation> {
     /// The patterns a starting link may match.
     pub anchor: Vec<LinkPattern<R>>,
-    /// The alternatives, in priority order.
-    pub branches: Vec<Branch<R>>,
-}
-
-/// One way a rule can match, and what it then builds.
-#[derive(Debug)]
-pub(crate) struct Branch<R: LinkRelation> {
     /// The written walk, then the walk of each concept the relation
     /// names.
     pub path: Hir<R>,
@@ -27,14 +20,14 @@ pub(crate) struct Branch<R: LinkRelation> {
     pub output: Output,
 }
 
-/// The relation a branch builds.
+/// The relation a rule builds.
 #[derive(Debug)]
 pub(crate) struct Output {
     /// Which relation.
     pub kind: RelationKind,
     /// For each field in order, where its concept's words are.
     pub arguments: Vec<ConceptSlots>,
-    /// How many slots the branch uses, its concepts' included, to size
+    /// How many slots the rule uses, its concepts' included, to size
     /// its captures.
     pub slots: u16,
 }
@@ -190,7 +183,7 @@ impl Slot {
     pub(crate) fn new(index: usize) -> Self {
         Self(
             u16::try_from(index)
-                .expect("a branch saves fewer than 65536 names"),
+                .expect("a rule saves fewer than 65536 names"),
         )
     }
 

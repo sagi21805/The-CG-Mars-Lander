@@ -1,4 +1,4 @@
-//! The names of the branch or concept being resolved, and what is surely
+//! The names of the rule or concept being resolved, and what is surely
 //! saved at each point of its walk, so a name can't be used before it is
 //! saved.
 
@@ -11,7 +11,7 @@ use crate::hir::{ConceptSlots, Hir, Origin, Slot};
 use crate::token::Ident;
 
 /// A concept's slots, in this order. Inlining moves them past the slots
-/// of the branch that calls it.
+/// of the rule that calls it.
 const CONCEPT_NAMES: [&str; 3] = ["", "words", "quantity"];
 
 /// The word the caller passes.
@@ -23,7 +23,7 @@ const WORDS: Slot = Slot(1);
 /// The words that count it.
 const QUANTITY: Slot = Slot(2);
 
-/// The names of one branch or concept, and what every way to the current
+/// The names of one rule or concept, and what every way to the current
 /// point has saved.
 pub(crate) struct Scope<'s> {
     /// Slot `i` is named `names[i]`. A concept call adds unnamed slots,
@@ -37,7 +37,7 @@ pub(crate) struct Scope<'s> {
 }
 
 impl<'s> Scope<'s> {
-    /// A branch's scope, with no names yet.
+    /// A rule's scope, with no names yet.
     pub(crate) fn rule() -> Self {
         Self {
             names: Vec::new(),
@@ -57,7 +57,7 @@ impl<'s> Scope<'s> {
         }
     }
 
-    /// The slot of `name`. A branch numbers a name the first time it sees
+    /// The slot of `name`. A rule numbers a name the first time it sees
     /// it, and a concept knows only its own three.
     fn slot(&mut self, name: &'s str) -> Result<Slot, ErrorKind> {
         if let Some(index) =
@@ -117,7 +117,7 @@ impl<'s> Scope<'s> {
     }
 
     /// A call of the concept whose walk is `body`, from the word saved to
-    /// `word`. The concept gets fresh slots after the branch's.
+    /// `word`. The concept gets fresh slots after the rule's.
     ///
     /// `noun(subj) -> @subj:p, <noun's body with slots p, w, q>`
     pub(crate) fn call<R: LinkRelation>(
@@ -143,7 +143,7 @@ impl<'s> Scope<'s> {
 /// What the scope belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScopeKind {
-    /// A rule's branch, which numbers each new name and may use `^`.
+    /// A rule, which numbers each new name and may use `^`.
     Rule,
     /// A concept, which names only its parameter, `words` and `quantity`.
     Concept,

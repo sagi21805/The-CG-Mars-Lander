@@ -83,14 +83,16 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<ItemConcept<'s, R>> {
     }
 }
 
-/// `name ":" "on" "(" links ")" branch { "|" branch } ";"`
+/// `name "(" links ")" block "=>" relation ";"`
 pub(crate) struct ItemRule<'s, R: LinkRelation> {
     /// The rule's name.
     pub name: Ident<'s>,
     /// The patterns a starting link may match.
     pub anchor: Links<R>,
-    /// The alternatives, in priority order.
-    pub branches: Punctuated<Branch<'s, R>, Token![|]>,
+    /// The written walk.
+    pub walk: Walk<'s, R>,
+    /// What a successful walk builds.
+    pub relation: RelationCall<'s>,
 }
 
 /// A rule, if its name comes next.
@@ -99,33 +101,17 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<ItemRule<'s, R>> {
         let Some(name) = input.read() else {
             return Ok(None);
         };
-        input.parse::<Token![:]>()?;
-        input.parse::<Token![on]>()?;
         let Parenthesized(anchor) = input.parse()?;
-        let branches = input.parse()?;
+        let walk = block(input)?;
+        input.parse::<Token![=>]>()?;
+        let relation = input.parse()?;
         input.parse::<Token![;]>()?;
         Ok(Some(ItemRule {
             name,
             anchor,
-            branches,
+            walk,
+            relation,
         }))
-    }
-}
-
-/// `block "=>" relation`
-pub(crate) struct Branch<'s, R: LinkRelation> {
-    /// The written walk.
-    pub path: Walk<'s, R>,
-    /// What a successful walk builds.
-    pub relation: RelationCall<'s>,
-}
-
-impl<'s, R: LinkRelation> Parse<'s> for Branch<'s, R> {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let path = block(input)?;
-        input.parse::<Token![=>]>()?;
-        let relation = input.parse()?;
-        Ok(Self { path, relation })
     }
 }
 

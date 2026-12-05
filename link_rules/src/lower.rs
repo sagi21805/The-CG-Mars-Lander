@@ -1,18 +1,15 @@
 //! Turns a parsed file into the checked HIR. Names become slots, and each
-//! concept a relation calls is inlined into its branch.
+//! concept a relation calls is inlined into its rule.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use link_grammar::LinkRelation;
 
 use crate::ast::{
-    Argument, Branch, Declaration, File, ItemConcept, ItemRule,
-    RelationCall,
+    Argument, Declaration, File, ItemConcept, ItemRule, RelationCall,
 };
 use crate::error::{CompileError, ErrorKind, SpannedError};
-use crate::hir::{
-    self, ConceptSlots, Hir, Origin, Output, Quantifier, Rule,
-};
+use crate::hir::{ConceptSlots, Hir, Origin, Output, Quantifier, Rule};
 use crate::parse::ParseStream;
 use crate::scope::{Saved, Scope};
 use crate::token::Ident;
@@ -93,35 +90,19 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         Ok(())
     }
 
-    /// A rule with every branch lowered.
+    /// A rule with its own names. The relation's concepts run after the
+    /// written walk.
     fn rule(
         &mut self,
         item: ItemRule<'s, R>,
     ) -> Result<Rule<R>, SpannedError> {
         self.declare(item.name)?;
-        let branches = item
-            .branches
-            .into_iter()
-            .map(|branch| self.branch(branch))
-            .collect::<Result<_, _>>()?;
+        let mut scope = Scope::rule();
+        let walk = item.walk.resolve(&mut scope)?;
+        let (calls, output) = self.relation(item.relation, &mut scope)?;
         Ok(Rule {
             anchor: item.anchor.0,
-            branches,
-        })
-    }
-
-    /// A branch with its own names. The relation's concepts run after the
-    /// written walk.
-    fn branch(
-        &self,
-        branch: Branch<'s, R>,
-    ) -> Result<hir::Branch<R>, SpannedError> {
-        let mut scope = Scope::rule();
-        let path = branch.path.resolve(&mut scope)?;
-        let (calls, output) =
-            self.relation(branch.relation, &mut scope)?;
-        Ok(hir::Branch {
-            path: Hir::sequence(vec![path, calls]),
+            path: Hir::sequence(vec![walk, calls]),
             output,
         })
     }

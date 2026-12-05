@@ -82,7 +82,6 @@ marks! {
 }
 
 keywords! {
-    On = "on";
     Concept = "concept";
 }
 
@@ -127,9 +126,6 @@ macro_rules! Token {
     };
     (+) => {
         $crate::token::Plus
-    };
-    (on) => {
-        $crate::token::On
     };
     (concept) => {
         $crate::token::Concept

@@ -8,16 +8,14 @@ use std::collections::BTreeSet;
 use conceptual_graphs::{Concept, Context, FoundRelation};
 use link_grammar::{Language, Link, LinkRelation, Linkage, Word};
 
-use crate::hir::{ConceptSlots, End, Origin, Slot};
+use crate::hir::{ConceptSlots, End, Origin, Output, Slot};
 use crate::link_pattern::LinkPattern;
-use crate::nfa::{
-    BranchId, Instruction, InstructionId, Program, RuleEntry,
-};
+use crate::nfa::{Instruction, InstructionId, Program, RuleEntry};
 
 impl<R: LinkRelation> Program<R> {
     /// The relations the rules find in `linkage`, grouped by rule in file
-    /// order, then in link order. A starting link gives the relation of
-    /// the first branch that matches from it, if any.
+    /// order, then in link order. A starting link gives the rule's
+    /// relation when the rule's walk matches from it.
     pub fn relations<'l, L: Language<Relation = R>>(
         &self,
         linkage: &'l Linkage<'l, L>,
@@ -91,24 +89,27 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
         rule: &RuleEntry<L::Relation>,
         link: Link<'l, L>,
     ) -> Option<FoundRelation<'l, L>> {
-        // Every branch begins with an origin, so the first word is a
-        // placeholder.
+        // A rule's walk is trips, and every trip begins at an origin, so
+        // the first word is a placeholder.
         let start = Position {
             pc: rule.start,
             word: link.left,
-            captures: Captures::new(rule.slots),
+            captures: Captures::new(rule.output.slots),
         };
-        let matched = Walk::new(self, link).run(start)?;
-        Some(self.relation(&matched))
+        let captures = Walk::new(self, link).run(start)?;
+        Some(self.relation(&rule.output, &captures))
     }
 
-    /// The relation that a matched branch builds from its captures.
-    fn relation(&self, matched: &BranchMatch) -> FoundRelation<'l, L> {
-        let output = self.program.output(matched.branch);
+    /// The relation that `output` builds from a matched walk's captures.
+    fn relation(
+        &self,
+        output: &Output,
+        captures: &Captures,
+    ) -> FoundRelation<'l, L> {
         let concepts = output
             .arguments
             .iter()
-            .map(|slots| self.concept(*slots, &matched.captures));
+            .map(|slots| self.concept(*slots, captures));
         output.kind.join(concepts)
     }
 
@@ -160,9 +161,9 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         }
     }
 
-    /// The first branch that matches from `at`, trying alternatives in
+    /// What the first match from `at` saved, trying alternatives in
     /// priority order.
-    fn run(&mut self, mut at: Position) -> Option<BranchMatch> {
+    fn run(&mut self, mut at: Position) -> Option<Captures> {
         let program = self.matcher.program;
         loop {
             match program.instruction(at.pc) {
@@ -181,12 +182,7 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
                 Instruction::Split(targets) => {
                     return self.split(at, targets);
                 }
-                Instruction::Match(branch) => {
-                    return Some(BranchMatch {
-                        branch: *branch,
-                        captures: at.captures,
-                    });
-                }
+                Instruction::Match => return Some(at.captures),
             }
         }
     }
@@ -211,7 +207,7 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         at: &Position,
         pattern: LinkPattern<L::Relation>,
         end: End,
-    ) -> Option<BranchMatch> {
+    ) -> Option<Captures> {
         let matcher = self.matcher;
         matcher.reached(at.word, pattern, end).find_map(|word| {
             self.run(Position {
@@ -229,7 +225,7 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         &mut self,
         at: Position,
         targets: &[InstructionId],
-    ) -> Option<BranchMatch> {
+    ) -> Option<Captures> {
         if self.splits.contains(&at) {
             return None;
         }
@@ -240,14 +236,6 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         self.splits.pop();
         matched
     }
-}
-
-/// The branch a walk reached, and what its path saved.
-struct BranchMatch {
-    /// Which branch matched.
-    branch: BranchId,
-    /// The words its path saved, its concepts' included.
-    captures: Captures,
 }
 
 /// Where one path of the walk stands.
@@ -261,7 +249,7 @@ struct Position {
     captures: Captures,
 }
 
-/// Every name of one branch along one path.
+/// Every name of one rule along one path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Captures(
     /// One capture per name, indexed by [`Slot`].

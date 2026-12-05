@@ -23,8 +23,6 @@ pub struct Program<R: LinkRelation> {
     instructions: Vec<Instruction<R>>,
     /// Where each rule begins, in file order.
     pub(crate) rules: Vec<RuleEntry<R>>,
-    /// What each branch builds, indexed by [`BranchId`].
-    outputs: Vec<Output>,
 }
 
 impl<R: LinkRelation> Program<R> {
@@ -43,11 +41,6 @@ impl<R: LinkRelation> Program<R> {
     ) -> &Instruction<R> {
         &self.instructions[id.index()]
     }
-
-    /// What the branch `id` builds.
-    pub(crate) fn output(&self, id: BranchId) -> &Output {
-        &self.outputs[usize::try_from(id.0).expect("a `u32` fits")]
-    }
 }
 
 /// What the matcher needs to try one rule.
@@ -55,11 +48,10 @@ impl<R: LinkRelation> Program<R> {
 pub(crate) struct RuleEntry<R: LinkRelation> {
     /// The patterns a starting link must match.
     pub anchor: Vec<LinkPattern<R>>,
-    /// The first instruction, which splits over the rule's branches.
+    /// The first instruction.
     pub start: InstructionId,
-    /// The most names any branch saves, to size the captures before the
-    /// walk knows its branch.
-    pub slots: u16,
+    /// What the rule builds once its walk matches.
+    pub output: Output,
 }
 
 /// One instruction of the program.
@@ -83,8 +75,8 @@ pub(crate) enum Instruction<R: LinkRelation> {
     Split(Vec<InstructionId>),
     /// Continues at another instruction.
     Jmp(InstructionId),
-    /// A branch's walk succeeded, its concepts' walks included.
-    Match(BranchId),
+    /// The rule's walk succeeded, its concepts' walks included.
+    Match,
 }
 
 /// A position in [`Program`]'s instructions.
@@ -101,18 +93,11 @@ impl InstructionId {
     }
 }
 
-/// Which branch a `Match` finished, as a position in [`Program`]'s
-/// outputs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BranchId(u32);
-
-/// Builds the instructions and outputs while walking the HIR. It emits
+/// Builds the instructions while walking the HIR. It emits
 /// forwards, and fills in a `Split` or a `Jmp` once it knows the target.
 struct Compiler<R: LinkRelation> {
     /// The instructions so far.
     instructions: Vec<Instruction<R>>,
-    /// What each branch builds, so far.
-    outputs: Vec<Output>,
 }
 
 impl<R: LinkRelation> Compiler<R> {
@@ -135,49 +120,25 @@ impl<R: LinkRelation> Compiler<R> {
         self.instructions[id.index()] = instruction;
     }
 
-    /// The program of `rules`, in file order. Every branch ends at its
-    /// own `Match`.
+    /// The program of `rules`, in file order.
     fn program(mut self, rules: Vec<Rule<R>>) -> Program<R> {
         let rules =
             rules.into_iter().map(|rule| self.rule(rule)).collect();
         Program {
             instructions: self.instructions,
             rules,
-            outputs: self.outputs,
         }
     }
 
-    /// `rule`, as a split over its branches in priority order.
-    ///
-    /// `split B1, B2 ; B1: path1 ; match #1 ; B2: path2 ; match #2`
+    /// `rule`'s walk, then `Match`.
     fn rule(&mut self, rule: Rule<R>) -> RuleEntry<R> {
-        let slots = rule
-            .branches
-            .iter()
-            .map(|branch| branch.output.slots)
-            .max()
-            .expect("a rule has a branch");
-        let start = self.push(Instruction::Split(Vec::new()));
-        let branches = rule
-            .branches
-            .into_iter()
-            .map(|branch| {
-                let branch_start = self.next_id();
-                self.emit(&branch.path);
-                let id = BranchId(
-                    u32::try_from(self.outputs.len())
-                        .expect("a file has fewer than 2^32 branches"),
-                );
-                self.outputs.push(branch.output);
-                self.push(Instruction::Match(id));
-                branch_start
-            })
-            .collect();
-        self.patch(start, Instruction::Split(branches));
+        let start = self.next_id();
+        self.emit(&rule.path);
+        self.push(Instruction::Match);
         RuleEntry {
             anchor: rule.anchor,
             start,
-            slots,
+            output: rule.output,
         }
     }
 
@@ -270,7 +231,6 @@ impl<R: LinkRelation> Default for Compiler<R> {
     fn default() -> Self {
         Self {
             instructions: Vec::new(),
-            outputs: Vec::new(),
         }
     }
 }
