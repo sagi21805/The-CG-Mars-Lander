@@ -34,7 +34,7 @@ fn main() {
     set_verbosity(VERBOSITY);
     let dictionary = Dictionary::new(English)
         .expect("the bundled English dictionary loads");
-    let sentences: Vec<&str> = include_str!("../hp.txt")
+    let sentences: Vec<&str> = "The girl ate some pie"
         .lines()
         .filter(|line| !line.is_empty())
         .collect();
