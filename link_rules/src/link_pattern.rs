@@ -5,7 +5,7 @@ use link_grammar::{LinkLabel, LinkRelation, Subscript};
 pub(crate) const SUBSCRIPT_POSITIONS: usize = 9;
 
 /// A link label that a rule looks for, such as `MVp`. `NIn` is
-/// `LinkPattern::at_least(Relation::NI, "n")`.
+/// `LinkPattern::new(Relation::NI, "n", Matching::AtLeast)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LinkPattern<R: LinkRelation = Relation> {
     relation: R,
@@ -14,23 +14,17 @@ pub(crate) struct LinkPattern<R: LinkRelation = Relation> {
 }
 
 impl<R: LinkRelation> LinkPattern<R> {
-    /// The pattern for `relation` with at least the letters of
-    /// `subscript`, which is empty for any subscript.
-    pub(crate) const fn at_least(relation: R, subscript: &str) -> Self {
+    /// The pattern for `relation` with the letters of `subscript`, which
+    /// `matching` compares with a label's.
+    pub(crate) const fn new(
+        relation: R,
+        subscript: &str,
+        matching: Matching,
+    ) -> Self {
         Self {
             relation,
             subscript: Subscript::new(subscript),
-            matching: Matching::AtLeast,
-        }
-    }
-
-    /// The pattern for `relation` with the letters of `subscript` and no
-    /// others, which is empty for a bare label.
-    pub(crate) const fn exact(relation: R, subscript: &str) -> Self {
-        Self {
-            matching: Matching::Exact,
-            relation,
-            subscript: Subscript::new(subscript),
+            matching,
         }
     }
 
@@ -62,7 +56,7 @@ impl<R: LinkRelation> LinkPattern<R> {
 
 /// How a pattern compares its subscript with a label's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Matching {
+pub(crate) enum Matching {
     /// The label has every letter of the pattern, and may have more.
     AtLeast,
     /// The label has the pattern's letters and no others.

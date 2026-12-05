@@ -10,7 +10,7 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{End, Hir, Origin, Quantifier};
-use crate::link_pattern::{LinkPattern, SUBSCRIPT_POSITIONS};
+use crate::link_pattern::{LinkPattern, Matching, SUBSCRIPT_POSITIONS};
 use crate::parse::{
     Braced, Bracketed, Parenthesized, Parse, ParseStream, Punctuated,
 };
@@ -312,20 +312,25 @@ impl<'s, R: LinkRelation> Parse<'s> for Links<R> {
     }
 }
 
-/// One link label, as the pattern it writes.
-///
-/// `MVp -> at least MVp`, `PP! -> exactly PP`
 impl<'s, R: LinkRelation> Parse<'s> for LinkPattern<R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let word: UpperWord = input.parse()?;
-        let label = word.text.strip_suffix('!');
-        let exact = label.is_some();
-        let label = label.unwrap_or(word.text);
-        let code_end = label
-            .find(|c: char| !c.is_ascii_uppercase())
-            .unwrap_or(label.len());
-        let (code, subscript) = label.split_at(code_end);
+        Self::from_word(input.parse()?)
+    }
+}
+
+impl<R: LinkRelation> LinkPattern<R> {
+    /// The pattern that one link label writes.
+    ///
+    /// `MVp -> at least MVp`, `PP! -> exactly PP`
+    fn from_word(word: UpperWord<'_>) -> Result<Self, SpannedError> {
         let error = |kind| SpannedError::new(word.at, kind);
+        let (label, matching) = match word.text.strip_suffix('!') {
+            Some(label) => (label, Matching::Exact),
+            None => (word.text, Matching::AtLeast),
+        };
+        let subscript =
+            label.trim_start_matches(|c: char| c.is_ascii_uppercase());
+        let code = &label[..label.len() - subscript.len()];
         if subscript.contains(|c: char| c.is_ascii_uppercase()) {
             return Err(error(ErrorKind::Expected("a link")));
         }
@@ -335,10 +340,7 @@ impl<'s, R: LinkRelation> Parse<'s> for LinkPattern<R> {
         let relation = R::from_code(code).ok_or_else(|| {
             error(ErrorKind::UnknownLink(code.to_owned()))
         })?;
-        Ok(match exact {
-            true => Self::exact(relation, subscript),
-            false => Self::at_least(relation, subscript),
-        })
+        Ok(Self::new(relation, subscript, matching))
     }
 }
 
