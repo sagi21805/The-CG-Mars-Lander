@@ -14,9 +14,7 @@ use crate::link_pattern::{LinkPattern, Matching, SUBSCRIPT_POSITIONS};
 use crate::parse::{
     Braced, Bracketed, Parenthesized, Parse, ParseStream, Punctuated,
 };
-use crate::token::{
-    Digits, Ident, OpenBrace, OpenBracket, OpenParen, UpperWord,
-};
+use crate::token::{Digits, Ident, UpperWord};
 
 /// A walk as written, with names where the slots go.
 pub(crate) type Walk<'s, R> = Hir<R, Ident<'s>>;
@@ -47,11 +45,11 @@ pub(crate) enum Declaration<'s, R: LinkRelation> {
 
 impl<'s, R: LinkRelation> Parse<'s> for Declaration<'s, R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        if input.peek::<Token![concept]>() {
-            return input.parse().map(Self::Concept);
+        if let Some(concept) = input.parse()? {
+            return Ok(Self::Concept(concept));
         }
-        if input.peek::<Ident>() {
-            return input.parse().map(Self::Rule);
+        if let Some(rule) = input.parse()? {
+            return Ok(Self::Rule(rule));
         }
         Err(input.error(ErrorKind::Expected("a declaration")))
     }
@@ -67,18 +65,21 @@ pub(crate) struct ItemConcept<'s, R: LinkRelation> {
     pub body: Walk<'s, R>,
 }
 
-impl<'s, R: LinkRelation> Parse<'s> for ItemConcept<'s, R> {
+/// A concept, if `concept` comes next.
+impl<'s, R: LinkRelation> Parse<'s> for Option<ItemConcept<'s, R>> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        input.parse::<Token![concept]>()?;
+        if !input.eat::<Token![concept]>() {
+            return Ok(None);
+        }
         input.parse::<Token![:]>()?;
         let name = input.parse()?;
         let Parenthesized(parameter) = input.parse()?;
         let body = block(input)?;
-        Ok(Self {
+        Ok(Some(ItemConcept {
             name,
             parameter,
             body,
-        })
+        }))
     }
 }
 
@@ -92,19 +93,22 @@ pub(crate) struct ItemRule<'s, R: LinkRelation> {
     pub branches: Punctuated<Branch<'s, R>, Token![|]>,
 }
 
-impl<'s, R: LinkRelation> Parse<'s> for ItemRule<'s, R> {
+/// A rule, if its name comes next.
+impl<'s, R: LinkRelation> Parse<'s> for Option<ItemRule<'s, R>> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let name = input.parse()?;
+        let Some(name) = input.read() else {
+            return Ok(None);
+        };
         input.parse::<Token![:]>()?;
         input.parse::<Token![on]>()?;
         let Parenthesized(anchor) = input.parse()?;
         let branches = input.parse()?;
         input.parse::<Token![;]>()?;
-        Ok(Self {
+        Ok(Some(ItemRule {
             name,
             anchor,
             branches,
-        })
+        }))
     }
 }
 
@@ -192,21 +196,17 @@ fn item<'s, R: LinkRelation>(
 fn atom<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
 ) -> Result<Walk<'s, R>, SpannedError> {
-    if input.peek::<OpenParen>() {
-        let Parenthesized(walk) =
-            Parenthesized::parse_with(input, choice)?;
+    if let Some(Parenthesized(walk)) =
+        Parenthesized::parse_optional_with(input, choice)?
+    {
         return Ok(walk);
     }
-    if !input.peek::<OpenBracket>() && !input.peek::<UpperWord>() {
-        return Err(input.error(ErrorKind::Expected("a step")));
+    if let Some(Links(links)) = input.parse()? {
+        let end = input.parse()?;
+        let steps = links.into_iter().map(|link| Hir::Step { link, end });
+        return Ok(Hir::choice(steps.collect()));
     }
-    let Links(links) = input.parse()?;
-    let end = input.parse()?;
-    let steps = links
-        .into_iter()
-        .map(|link| Hir::Step { link, end })
-        .collect();
-    Ok(Hir::choice(steps))
+    Err(input.error(ErrorKind::Expected("a step")))
 }
 
 /// `{ postfix }` applied to `walk` from left to right.
@@ -231,58 +231,51 @@ fn postfixed<'s, R: LinkRelation>(
 /// `"?" | "*" | "+" | range`, if one comes next.
 impl<'s> Parse<'s> for Option<Quantifier> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        if input.peek::<OpenBrace>() {
-            return input.parse().map(Some);
+        if input.eat::<Token![?]>() {
+            return Ok(Some(Quantifier::at_most(1)));
         }
-        let (min, max) = if input.eat::<Token![?]>() {
-            (0, Some(1))
-        } else if input.eat::<Token![*]>() {
-            (0, None)
-        } else if input.eat::<Token![+]>() {
-            (1, None)
-        } else {
+        if input.eat::<Token![*]>() {
+            return Ok(Some(Quantifier::at_least(0)));
+        }
+        if input.eat::<Token![+]>() {
+            return Ok(Some(Quantifier::at_least(1)));
+        }
+        let brace_at = input.next_at();
+        let Some(Braced(range)) =
+            Braced::parse_optional_with(input, Quantifier::range)?
+        else {
             return Ok(None);
         };
-        Ok(Some(Quantifier { min, max }))
-    }
-}
-
-/// The range `"{" number [ "," [ number ] ] "}"`.
-///
-/// `{2} -> 2 to 2`, `{2,} -> 2 or more`, `{1,3} -> 1 to 3`
-impl<'s> Parse<'s> for Quantifier {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let brace_at = input.next_at();
-        let Braced((min, max)) = Braced::parse_with(input, bounds)?;
-        if max.is_some_and(|max| max < min) {
+        if range.max.is_some_and(|max| max < range.min) {
             let kind = ErrorKind::EmptyRepetition;
             return Err(SpannedError::new(brace_at, kind));
         }
+        Ok(Some(range))
+    }
+}
+
+impl Quantifier {
+    /// The inside of a range, `number [ "," [ number ] ]`.
+    ///
+    /// `{2} -> 2 to 2`, `{2,} -> 2 or more`, `{1,3} -> 1 to 3`
+    fn range(input: &mut ParseStream<'_>) -> Result<Self, SpannedError> {
+        let min = input.parse::<Digits>()?.number()?;
+        let max = if input.eat::<Token![,]>() {
+            input.read::<Digits>().map(Digits::number).transpose()?
+        } else {
+            Some(min)
+        };
         Ok(Self { min, max })
     }
 }
 
-/// `number [ "," [ number ] ]`, as a range's fewest and most repetitions.
-fn bounds(
-    input: &mut ParseStream<'_>,
-) -> Result<(u32, Option<u32>), SpannedError> {
-    let min = number(input)?;
-    let max = if !input.eat::<Token![,]>() {
-        Some(min)
-    } else if input.peek::<Digits>() {
-        Some(number(input)?)
-    } else {
-        None
-    };
-    Ok((min, max))
-}
-
-/// `digit { digit }`, which fits in 32 bits.
-fn number(input: &mut ParseStream<'_>) -> Result<u32, SpannedError> {
-    let digits: Digits = input.parse()?;
-    digits.text.parse().map_err(|_| {
-        SpannedError::new(digits.at, ErrorKind::NumberTooLarge)
-    })
+impl Digits<'_> {
+    /// The digits' value, which fits in 32 bits.
+    fn number(self) -> Result<u32, SpannedError> {
+        self.text.parse().map_err(|_| {
+            SpannedError::new(self.at, ErrorKind::NumberTooLarge)
+        })
+    }
 }
 
 /// `".L" | ".R"`
@@ -303,18 +296,35 @@ pub(crate) struct Links<R: LinkRelation>(pub Vec<LinkPattern<R>>);
 
 impl<'s, R: LinkRelation> Parse<'s> for Links<R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        if !input.peek::<OpenBracket>() {
-            return Ok(Self(vec![input.parse()?]));
+        input
+            .parse::<Option<Self>>()?
+            .ok_or_else(|| input.error(ErrorKind::Expected("a link")))
+    }
+}
+
+/// Links, if a `[` or a link comes next.
+impl<'s, R: LinkRelation> Parse<'s> for Option<Links<R>> {
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
+        let list: Option<Bracketed<Punctuated<_, Token![|]>>> =
+            input.parse()?;
+        if let Some(Bracketed(links)) = list {
+            return Ok(Some(Links(links.into_iter().collect())));
         }
-        let Bracketed(links) =
-            input.parse::<Bracketed<Punctuated<_, Token![|]>>>()?;
-        Ok(Self(links.into_iter().collect()))
+        let link = input.parse::<Option<LinkPattern<R>>>()?;
+        Ok(link.map(|link| Links(vec![link])))
     }
 }
 
 impl<'s, R: LinkRelation> Parse<'s> for LinkPattern<R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         Self::from_word(input.parse()?)
+    }
+}
+
+/// A link, if one comes next.
+impl<'s, R: LinkRelation> Parse<'s> for Option<LinkPattern<R>> {
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
+        input.read().map(LinkPattern::from_word).transpose()
     }
 }
 
@@ -354,33 +364,30 @@ pub(crate) struct RelationCall<'s> {
 
 impl<'s> Parse<'s> for RelationCall<'s> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let name = relation_name(input)?;
-        let error = |kind| SpannedError::new(name.at, kind);
+        let name: UpperWord = input.read().ok_or_else(|| {
+            input.error(ErrorKind::Expected("a relation name"))
+        })?;
         let kind =
             RelationKind::from_name(name.text).ok_or_else(|| {
-                error(ErrorKind::UnknownRelation(name.text.to_owned()))
+                SpannedError::new(
+                    name.at,
+                    ErrorKind::UnknownRelation(name.text.to_owned()),
+                )
             })?;
-        let Parenthesized(arguments) = input
-            .parse::<Parenthesized<Punctuated<Argument, Token![,]>>>()?;
+        let Parenthesized(arguments): Parenthesized<
+            Punctuated<_, Token![,]>,
+        > = input.parse()?;
         if arguments.len() != kind.arity() {
-            return Err(error(ErrorKind::ArgumentCount {
-                relation: name.text.to_owned(),
-                expected: kind.arity(),
-            }));
+            return Err(SpannedError::new(
+                name.at,
+                ErrorKind::ArgumentCount {
+                    relation: name.text.to_owned(),
+                    expected: kind.arity(),
+                },
+            ));
         }
         Ok(Self { kind, arguments })
     }
-}
-
-/// `relation_name`, an uppercase word of letters only.
-fn relation_name<'s>(
-    input: &mut ParseStream<'s>,
-) -> Result<UpperWord<'s>, SpannedError> {
-    let unexpected = input.error(ErrorKind::Expected("a relation name"));
-    input
-        .read::<UpperWord>()
-        .filter(|word| word.text.bytes().all(|b| b.is_ascii_alphabetic()))
-        .ok_or(unexpected)
 }
 
 /// `name "(" name ")"`, a call of a concept from a saved word.

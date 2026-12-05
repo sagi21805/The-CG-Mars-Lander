@@ -202,14 +202,13 @@ impl<'s> Token<'s> for Digits<'s> {
 }
 
 /// Drops the whitespace and `//` comments that start `text`.
-pub(crate) fn after_trivia(mut text: &str) -> &str {
-    loop {
-        text = text.trim_start();
-        let Some(comment) = text.strip_prefix("//") else {
-            return text;
-        };
-        text = comment.find('\n').map_or("", |end| &comment[end..]);
+pub(crate) fn after_trivia(text: &str) -> &str {
+    let mut text = text.trim_start();
+    while let Some(comment) = text.strip_prefix("//") {
+        let end = comment.find('\n').unwrap_or(comment.len());
+        text = comment[end..].trim_start();
     }
+    text
 }
 
 /// Whether some token starts `text`.

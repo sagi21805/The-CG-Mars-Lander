@@ -166,6 +166,21 @@ pub(crate) struct Quantifier {
     pub max: Option<u32>,
 }
 
+impl Quantifier {
+    /// From none to `max` times.
+    pub(crate) const fn at_most(max: u32) -> Self {
+        Self {
+            min: 0,
+            max: Some(max),
+        }
+    }
+
+    /// `min` times or more.
+    pub(crate) const fn at_least(min: u32) -> Self {
+        Self { min, max: None }
+    }
+}
+
 /// A saved name as a number, so the matcher never compares strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Slot(pub u16);

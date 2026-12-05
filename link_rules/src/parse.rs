@@ -25,25 +25,33 @@ impl<'s, T: Token<'s>> Parse<'s> for T {
 pub(crate) struct ParseStream<'s> {
     /// The whole file, which tokens borrow.
     source: &'s str,
-    /// The byte where the unread text starts.
+    /// The byte where the next token starts, past any whitespace and
+    /// comments.
     offset: usize,
 }
 
 impl<'s> ParseStream<'s> {
-    /// A stream at the start of `source`.
+    /// A stream at the first token of `source`.
     pub(crate) fn new(source: &'s str) -> Self {
-        Self { source, offset: 0 }
+        let mut stream = Self { source, offset: 0 };
+        stream.advance(0);
+        stream
+    }
+
+    /// Moves past `length` bytes, then past the trivia after them.
+    fn advance(&mut self, length: usize) {
+        let after = &self.source[self.offset + length..];
+        self.offset = self.source.len() - after_trivia(after).len();
     }
 
     /// The byte where the next token starts.
-    pub(crate) fn next_at(&self) -> usize {
-        self.source.len() - self.rest().len()
-    }
+    pub(crate) fn next_at(&self) -> usize { self.offset }
 
     /// Whether no token is left.
     pub(crate) fn is_empty(&self) -> bool { self.rest().is_empty() }
 
-    /// Whether a `T` comes next.
+    /// Whether a `T` comes next, without reading it. Code that goes on to
+    /// read the `T` calls `read` or `eat` instead, so it is lexed once.
     pub(crate) fn peek<T: Token<'s>>(&self) -> bool {
         let mut ahead = *self;
         ahead.eat::<T>()
@@ -51,9 +59,8 @@ impl<'s> ParseStream<'s> {
 
     /// Reads a `T` if one comes next.
     pub(crate) fn read<T: Token<'s>>(&mut self) -> Option<T> {
-        let at = self.next_at();
-        let (token, length) = T::lex(self.rest(), at)?;
-        self.offset = at + length;
+        let (token, length) = T::lex(self.rest(), self.offset)?;
+        self.advance(length);
         Some(token)
     }
 
@@ -89,10 +96,12 @@ impl<'s> ParseStream<'s> {
     }
 
     /// The unread text from the next token on.
-    fn rest(&self) -> &'s str { after_trivia(&self.source[self.offset..]) }
+    fn rest(&self) -> &'s str { &self.source[self.offset..] }
 }
 
 /// One or more `T` with a `P` between them.
+///
+/// This struct does not allow a trailing `P` at the end of the sequence.
 pub(crate) struct Punctuated<T, P> {
     /// The items, in order.
     items: Vec<T>,
@@ -150,10 +159,24 @@ macro_rules! delimited {
                     &mut ParseStream<'s>,
                 ) -> Result<T, SpannedError>,
             ) -> Result<Self, SpannedError> {
-                input.parse::<$open>()?;
+                Self::parse_optional_with(input, content)?
+                    .ok_or_else(|| input.error($open::MISSING))
+            }
+
+            /// Reads the delimiters around what `content` reads, or
+            /// nothing if the opening one doesn't come next.
+            pub(crate) fn parse_optional_with<'s>(
+                input: &mut ParseStream<'s>,
+                content: impl FnOnce(
+                    &mut ParseStream<'s>,
+                ) -> Result<T, SpannedError>,
+            ) -> Result<Option<Self>, SpannedError> {
+                if !input.eat::<$open>() {
+                    return Ok(None);
+                }
                 let inner = content(input)?;
                 input.parse::<$close>()?;
-                Ok(Self(inner))
+                Ok(Some(Self(inner)))
             }
         }
 
@@ -164,14 +187,22 @@ macro_rules! delimited {
                 Self::parse_with(input, T::parse)
             }
         }
+
+        impl<'s, T: Parse<'s>> Parse<'s> for Option<$name<T>> {
+            fn parse(
+                input: &mut ParseStream<'s>,
+            ) -> Result<Self, SpannedError> {
+                $name::parse_optional_with(input, T::parse)
+            }
+        }
     )*};
 }
 
 delimited! {
     /// `(` T `)`
     Parenthesized(OpenParen, CloseParen);
-    /// `{` T `}`
-    Braced(OpenBrace, CloseBrace);
     /// `[` T `]`
     Bracketed(OpenBracket, CloseBracket);
+    /// `{` T `}`
+    Braced(OpenBrace, CloseBrace);
 }
