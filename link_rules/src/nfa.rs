@@ -7,13 +7,15 @@
 use conceptual_graphs::RelationKind;
 use link_grammar::LinkRelation;
 
+use crate::ast::File;
 use crate::error::CompileError;
 use crate::hir::{
     ConceptSlots, LinkEnd, Move, Origin, Path, Quantifier, Rule, Slot,
     Walk,
 };
 use crate::link_pattern::LinkPattern;
-use crate::lower::lower;
+use crate::lower::Lowering;
+use crate::parse::ParseStream;
 
 /// A language's rules, compiled into one program.
 ///
@@ -31,14 +33,19 @@ pub struct Program<R: LinkRelation> {
 
 impl<R: LinkRelation> Program<R> {
     /// The program for the rules in `source`, or the first error in them.
-    /// It emits forwards, and fills in a `Split` or a `Jmp` once it knows
-    /// the target.
+    /// It parses the file, lowers it into the checked HIR, then emits each
+    /// rule forwards, filling in a `Split` or a `Jmp` once it knows the
+    /// target.
     pub fn compile(source: &str) -> Result<Self, CompileError> {
+        let rules = ParseStream::new(source)
+            .parse::<File<R>>()
+            .and_then(|file| Lowering::new().file(file))
+            .map_err(|error| CompileError::new(source, error))?;
         let mut program = Self {
             instructions: Vec::new(),
             rules: Vec::new(),
         };
-        for rule in lower(source)? {
+        for rule in rules {
             let entry = program.rule(rule);
             program.rules.push(entry);
         }

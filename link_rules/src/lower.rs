@@ -6,26 +6,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use link_grammar::LinkRelation;
 
 use crate::ast::{Argument, Declaration, File, ItemConcept, ItemRule};
-use crate::error::{CompileError, ErrorKind, SpannedError};
+use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
     ConceptCall, Move, Origin, Path, Rule, Slot, Trip, Walk,
 };
-use crate::parse::ParseStream;
 use crate::scope::Scope;
 use crate::token::Ident;
 
-/// The rules in `source`, in file order, with their concepts inlined.
-pub(crate) fn lower<R: LinkRelation>(
-    source: &str,
-) -> Result<Vec<Rule<R>>, CompileError> {
-    ParseStream::new(source)
-        .parse()
-        .and_then(|file| Lowering::new().file(file))
-        .map_err(|error| CompileError::new(source, error))
-}
-
 /// What the declarations lowered so far have introduced.
-struct Lowering<'s, R: LinkRelation> {
+pub(crate) struct Lowering<'s, R: LinkRelation> {
     /// The names of the rules and concepts.
     declared: BTreeSet<&'s str>,
     /// The walk of each concept, for the rules below to call. A
@@ -35,7 +24,7 @@ struct Lowering<'s, R: LinkRelation> {
 
 impl<'s, R: LinkRelation> Lowering<'s, R> {
     /// Nothing declared yet.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             declared: BTreeSet::new(),
             concepts: BTreeMap::new(),
@@ -52,7 +41,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
     }
 
     /// The rules of `file`. Each declaration sees the ones above it.
-    fn file(
+    pub(crate) fn file(
         mut self,
         file: File<'s, R>,
     ) -> Result<Vec<Rule<R>>, SpannedError> {
