@@ -124,24 +124,30 @@ pub(crate) enum Move<R: LinkRelation, N> {
     },
 }
 
-impl<R: LinkRelation> Walk<R, Slot> {
-    /// The same walk with every slot replaced by `rename`'s, to inline a
-    /// concept.
-    ///
-    /// `@head:words` with head -> 3, words -> 4 gives `@3:4`
-    pub(crate) fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
+/// A checked part of a walk whose slots can be replaced, to inline a
+/// concept.
+///
+/// `@head:words` with head -> 3, words -> 4 gives `@3:4`
+pub(crate) trait Rename {
+    /// The same part with every slot replaced by `rename`'s.
+    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self;
+}
+
+impl<T: Rename> Rename for Vec<T> {
+    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
+        self.iter().map(|part| part.renamed(rename)).collect()
+    }
+}
+
+impl<R: LinkRelation> Rename for Walk<R, Slot> {
+    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
         Self {
-            trips: self
-                .trips
-                .iter()
-                .map(|trip| trip.renamed(rename))
-                .collect(),
+            trips: self.trips.renamed(rename),
         }
     }
 }
 
-impl<R: LinkRelation> Trip<R, Slot> {
-    /// The same trip with every slot replaced by `rename`'s.
+impl<R: LinkRelation> Rename for Trip<R, Slot> {
     fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
         Self {
             origin: self.origin.renamed(rename),
@@ -150,25 +156,22 @@ impl<R: LinkRelation> Trip<R, Slot> {
     }
 }
 
-impl Origin<Slot> {
-    /// The same origin with its slot replaced by `rename`'s.
-    fn renamed(self, rename: &impl Fn(Slot) -> Slot) -> Self {
-        match self {
+impl Rename for Origin<Slot> {
+    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
+        match *self {
             Self::Anchor(end) => Self::Anchor(end),
             Self::Saved(slot) => Self::Saved(rename(slot)),
         }
     }
 }
 
-impl<R: LinkRelation> Path<R, Slot> {
-    /// The same path with every slot replaced by `rename`'s.
+impl<R: LinkRelation> Rename for Path<R, Slot> {
     fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
-        Self(self.0.iter().map(|part| part.renamed(rename)).collect())
+        Self(self.0.renamed(rename))
     }
 }
 
-impl<R: LinkRelation> Move<R, Slot> {
-    /// The same move with every slot replaced by `rename`'s.
+impl<R: LinkRelation> Rename for Move<R, Slot> {
     fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
         match self {
             Self::Step { link, end } => Self::Step {
@@ -176,12 +179,9 @@ impl<R: LinkRelation> Move<R, Slot> {
                 end: *end,
             },
             Self::Save(slot) => Self::Save(rename(*slot)),
-            Self::Choice(alternatives) => Self::Choice(
-                alternatives
-                    .iter()
-                    .map(|alternative| alternative.renamed(rename))
-                    .collect(),
-            ),
+            Self::Choice(alternatives) => {
+                Self::Choice(alternatives.renamed(rename))
+            }
             Self::Repeat { path, quantifier } => Self::Repeat {
                 path: path.renamed(rename),
                 quantifier: *quantifier,

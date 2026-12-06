@@ -10,7 +10,8 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    ConceptCall, ConceptSlots, Move, Origin, Path, Slot, Trip, Walk,
+    ConceptCall, ConceptSlots, Move, Origin, Path, Rename, Slot, Trip,
+    Walk,
 };
 use crate::token::Ident;
 
