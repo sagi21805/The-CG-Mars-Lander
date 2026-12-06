@@ -1,7 +1,7 @@
-//! The names of the rule or concept being lowered, and what is surely
-//! saved at each point of its walk, so a name can't be used before it is
-//! saved. A name is surely saved once a save outside every choice and
-//! repetition has run.
+//! The names of the rule or concept being lowered, and which of them are
+//! surely saved at each point of its walk, so a name can't be used before
+//! it is saved. A name is surely saved once a save outside every choice
+//! and repetition has run. Inside one, a [`NestedScope`] saves.
 
 use std::collections::BTreeSet;
 use std::iter;
@@ -28,119 +28,53 @@ const WORDS: Slot = Slot(1);
 /// The words that count it.
 const QUANTITY: Slot = Slot(2);
 
-/// The names of one rule or concept, and what every way to the current
-/// point has saved.
-pub(crate) struct Scope<'s> {
+/// The names of one rule or concept. `K` says which, and holds what only
+/// that kind keeps.
+pub(crate) struct Scope<'s, K: ScopeKind<'s>> {
     /// Slot `i` is named `names[i]`. A concept call adds unnamed slots,
     /// which no written name can match.
     names: Vec<&'s str>,
-    /// The slots saved outside every choice and repetition so far. A
-    /// `BTreeSet`, so nothing depends on hash order.
-    saved: BTreeSet<Slot>,
-    /// How many choices and repetitions hold the current move.
-    nesting: u32,
-    /// Which names the scope accepts.
-    kind: ScopeKind,
+    /// What only this kind of scope keeps.
+    kind: K,
 }
 
-impl<'s> Scope<'s> {
-    /// A rule's scope, with no names yet.
-    pub(crate) fn rule() -> Self {
-        Self {
-            names: Vec::new(),
-            saved: BTreeSet::new(),
-            nesting: 0,
-            kind: ScopeKind::Rule,
-        }
-    }
-
-    /// A concept's scope, where `parameter` is already saved.
-    pub(crate) fn concept(parameter: &'s str) -> Self {
-        let mut names = CONCEPT_NAMES.to_vec();
-        names[PARAMETER.index()] = parameter;
-        Self {
-            names,
-            saved: BTreeSet::from([PARAMETER]),
-            nesting: 0,
-            kind: ScopeKind::Concept,
-        }
-    }
-
-    /// The slot of `name`. A rule numbers a name the first time it sees
-    /// it, and a concept knows only its own three.
-    fn slot_of(&mut self, name: &'s str) -> Result<Slot, ErrorKind> {
-        if let Some(index) =
-            self.names.iter().position(|known| *known == name)
-        {
-            return Ok(Slot::new(index));
-        }
-        match self.kind {
-            ScopeKind::Rule => {
-                self.names.push(name);
-                Ok(Slot::new(self.names.len() - 1))
-            }
-            ScopeKind::Concept => Err(ErrorKind::UnknownConceptName {
-                name: name.to_owned(),
-                parameter: self.names[PARAMETER.index()].to_owned(),
-            }),
-        }
-    }
-
-    /// How many slots the scope uses.
-    pub(crate) fn slots(&self) -> u16 { self.names.len() as u16 }
-
-    /// Whether a concept is sure to save `words`.
-    pub(crate) fn saves_words(&self) -> bool {
-        self.saved.contains(&WORDS)
-    }
-
-    /// What `lower` lowers, as the inside of a choice or a repetition.
-    pub(crate) fn nested<T>(
-        &mut self,
-        lower: impl FnOnce(&mut Self) -> Result<T, SpannedError>,
-    ) -> Result<T, SpannedError> {
-        self.nesting += 1;
-        let lowered = lower(self);
-        self.nesting -= 1;
-        lowered
-    }
-
-    /// The slot that `:name` saves to. Outside every choice and
-    /// repetition, the name is saved from now on. Inside one, only a
-    /// concept's `words` and `quantity` may be saved.
-    pub(crate) fn save(
-        &mut self,
-        name: Ident<'s>,
-    ) -> Result<Slot, SpannedError> {
-        let error = |kind| SpannedError::new(name.at, kind);
-        let slot = self.slot_of(name.text).map_err(error)?;
-        if self.nesting == 0 {
-            self.saved.insert(slot);
-        } else if !self.is_output(slot) {
-            let kind = ErrorKind::NestedSave(name.text.to_owned());
-            return Err(error(kind));
-        }
-        Ok(slot)
-    }
-
-    /// Whether `slot` is a concept's `words` or `quantity`, which a
-    /// concept may save anywhere.
-    fn is_output(&self, slot: Slot) -> bool {
-        self.kind == ScopeKind::Concept && matches!(slot, WORDS | QUANTITY)
+impl<'s, K: ScopeKind<'s>> Scope<'s, K> {
+    /// The slot named `name`, if the scope has one.
+    fn slot_of(&self, name: &str) -> Option<Slot> {
+        self.names
+            .iter()
+            .position(|known| *known == name)
+            .map(Slot::new)
     }
 
     /// The slot that `@name` or `concept(name)` reads, which every way
     /// here must have saved.
     pub(crate) fn saved_slot(
-        &mut self,
+        &self,
         name: Ident<'s>,
     ) -> Result<Slot, SpannedError> {
-        let error = |kind| SpannedError::new(name.at, kind);
-        let slot = self.slot_of(name.text).map_err(error)?;
-        self.saved.contains(&slot).then_some(slot).ok_or_else(|| {
-            error(ErrorKind::UnsavedName(name.text.to_owned()))
-        })
+        K::saved_slot(self, name.text)
+            .map_err(|kind| SpannedError::new(name.at, kind))
     }
+}
+
+impl<'s> Scope<'s, Rule> {
+    /// A rule's scope, with no names yet.
+    pub(crate) fn rule() -> Self {
+        Self {
+            names: Vec::new(),
+            kind: Rule,
+        }
+    }
+
+    /// Gives `name` the next slot.
+    fn push(&mut self, name: &'s str) -> Slot {
+        self.names.push(name);
+        Slot::new(self.names.len() - 1)
+    }
+
+    /// How many slots the rule uses, its concepts' included.
+    pub(crate) fn slots(&self) -> u16 { self.names.len() as u16 }
 
     /// A call of the concept whose walk is `concept`, from the word saved
     /// to `word`. The concept's parameter, `words` and `quantity` get new
@@ -154,8 +88,8 @@ impl<'s> Scope<'s> {
         word: Slot,
     ) -> ConceptCall<R> {
         // In the order of `CONCEPT_NAMES`, so a concept's slot indexes it.
-        let call_slots =
-            [self.new_slot(), self.new_slot(), self.new_slot()];
+        // An empty name, because a written name is never empty.
+        let call_slots = [self.push(""), self.push(""), self.push("")];
         let [parameter, words, quantity] = call_slots;
         let pass_word = Trip {
             origin: Origin::Saved(word),
@@ -169,19 +103,170 @@ impl<'s> Scope<'s> {
             slots: ConceptSlots { words, quantity },
         }
     }
+}
 
-    /// A slot that no written name has, because a name is never empty.
-    fn new_slot(&mut self) -> Slot {
-        self.names.push("");
-        Slot::new(self.names.len() - 1)
+impl<'s> Scope<'s, Concept> {
+    /// A concept's scope, where `parameter` is already saved.
+    pub(crate) fn concept(parameter: &'s str) -> Self {
+        let mut names = CONCEPT_NAMES.to_vec();
+        names[PARAMETER.index()] = parameter;
+        Self {
+            names,
+            kind: Concept {
+                saved: BTreeSet::from([PARAMETER]),
+            },
+        }
+    }
+
+    /// The slot of one of the concept's three names.
+    fn known_slot(&self, name: &str) -> Result<Slot, ErrorKind> {
+        self.slot_of(name)
+            .ok_or_else(|| ErrorKind::UnknownConceptName {
+                name: name.to_owned(),
+                parameter: self.names[PARAMETER.index()].to_owned(),
+            })
+    }
+
+    /// Whether the concept is sure to save `words`.
+    pub(crate) fn saves_words(&self) -> bool {
+        self.kind.saved.contains(&WORDS)
     }
 }
 
-/// What the scope belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ScopeKind {
-    /// A rule, which numbers each new name.
-    Rule,
-    /// A concept, which names only its parameter, `words` and `quantity`.
-    Concept,
+/// How a kind of scope turns a written name into a slot.
+pub(crate) trait ScopeKind<'s>: Sized {
+    /// The slot that `:name` saves to outside every choice and
+    /// repetition, after which the name is surely saved.
+    fn save(
+        scope: &mut Scope<'s, Self>,
+        name: &'s str,
+    ) -> Result<Slot, ErrorKind>;
+
+    /// The slot that `:name` saves to inside a choice or a repetition,
+    /// which doesn't make the name surely saved.
+    fn save_nested(
+        scope: &Scope<'s, Self>,
+        name: &'s str,
+    ) -> Result<Slot, ErrorKind>;
+
+    /// The slot that `@name` or `concept(name)` reads, which is surely
+    /// saved.
+    fn saved_slot(
+        scope: &Scope<'s, Self>,
+        name: &'s str,
+    ) -> Result<Slot, ErrorKind>;
+}
+
+/// A rule's scope. A name gets its slot when it is saved outside every
+/// choice and repetition, so every name the rule has is saved.
+pub(crate) struct Rule;
+
+impl<'s> ScopeKind<'s> for Rule {
+    /// The name's slot, or the next one the first time it is saved.
+    fn save(
+        scope: &mut Scope<'s, Self>,
+        name: &'s str,
+    ) -> Result<Slot, ErrorKind> {
+        Ok(scope.slot_of(name).unwrap_or_else(|| scope.push(name)))
+    }
+
+    /// An error, because a rule saves only outside every choice and
+    /// repetition.
+    fn save_nested(
+        _: &Scope<'s, Self>,
+        name: &'s str,
+    ) -> Result<Slot, ErrorKind> {
+        Err(ErrorKind::NestedSave(name.to_owned()))
+    }
+
+    fn saved_slot(
+        scope: &Scope<'s, Self>,
+        name: &'s str,
+    ) -> Result<Slot, ErrorKind> {
+        scope
+            .slot_of(name)
+            .ok_or_else(|| ErrorKind::UnsavedName(name.to_owned()))
+    }
+}
+
+/// A concept's scope, which names its parameter, `words` and `quantity`.
+pub(crate) struct Concept {
+    /// The slots saved outside every choice and repetition so far, the
+    /// parameter included. A `BTreeSet`, so nothing depends on hash
+    /// order.
+    saved: BTreeSet<Slot>,
+}
+
+impl<'s> ScopeKind<'s> for Concept {
+    fn save(
+        scope: &mut Scope<'s, Self>,
+        name: &'s str,
+    ) -> Result<Slot, ErrorKind> {
+        let slot = scope.known_slot(name)?;
+        scope.kind.saved.insert(slot);
+        Ok(slot)
+    }
+
+    /// `words` or `quantity`, which a concept may save anywhere.
+    fn save_nested(
+        scope: &Scope<'s, Self>,
+        name: &'s str,
+    ) -> Result<Slot, ErrorKind> {
+        let slot = scope.known_slot(name)?;
+        matches!(slot, WORDS | QUANTITY)
+            .then_some(slot)
+            .ok_or_else(|| ErrorKind::NestedSave(name.to_owned()))
+    }
+
+    fn saved_slot(
+        scope: &Scope<'s, Self>,
+        name: &'s str,
+    ) -> Result<Slot, ErrorKind> {
+        let slot = scope.known_slot(name)?;
+        scope
+            .kind
+            .saved
+            .contains(&slot)
+            .then_some(slot)
+            .ok_or_else(|| ErrorKind::UnsavedName(name.to_owned()))
+    }
+}
+
+/// A scope that `:name` saves to. Paths lower with one, because the only
+/// move that uses a name is a save.
+pub(crate) trait SaveName<'s> {
+    /// The kind of the scope it saves to.
+    type Kind: ScopeKind<'s>;
+
+    /// This scope, seen from inside a choice or a repetition.
+    fn nested(&self) -> NestedScope<'_, 's, Self::Kind>;
+
+    /// The slot that `:name` saves to.
+    fn save(&mut self, name: Ident<'s>) -> Result<Slot, SpannedError>;
+}
+
+impl<'s, K: ScopeKind<'s>> SaveName<'s> for Scope<'s, K> {
+    type Kind = K;
+
+    fn nested(&self) -> NestedScope<'_, 's, K> { NestedScope(self) }
+
+    fn save(&mut self, name: Ident<'s>) -> Result<Slot, SpannedError> {
+        K::save(self, name.text)
+            .map_err(|kind| SpannedError::new(name.at, kind))
+    }
+}
+
+/// A scope seen from inside a choice or a repetition, which the walk may
+/// skip. Its saves change nothing, so it only borrows the scope.
+pub(crate) struct NestedScope<'n, 's, K: ScopeKind<'s>>(&'n Scope<'s, K>);
+
+impl<'s, K: ScopeKind<'s>> SaveName<'s> for NestedScope<'_, 's, K> {
+    type Kind = K;
+
+    fn nested(&self) -> NestedScope<'_, 's, K> { NestedScope(self.0) }
+
+    fn save(&mut self, name: Ident<'s>) -> Result<Slot, SpannedError> {
+        K::save_nested(self.0, name.text)
+            .map_err(|kind| SpannedError::new(name.at, kind))
+    }
 }
