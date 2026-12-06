@@ -1,5 +1,5 @@
-//! Turns a parsed file into the checked HIR. Names become slots, and each
-//! concept a relation calls is inlined into its rule.
+//! Turns a parsed file into the checked HIR. [`Lower`] turns names into
+//! slots, and each concept a relation calls is inlined into its rule.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -80,7 +80,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
             return Err(SpannedError::new(parameter.at, kind));
         }
         let mut scope = Scope::concept(parameter.text);
-        let body = item.body.resolve(&mut scope)?;
+        let body = item.body.lower(&mut scope)?;
         if !scope.saves_words() {
             let name = item.name.text.to_owned();
             let kind = ErrorKind::ConceptWithoutWords(name);
@@ -98,7 +98,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
     ) -> Result<Rule<R>, SpannedError> {
         self.declare(item.name)?;
         let mut scope = Scope::rule();
-        let walk = item.walk.resolve(&mut scope)?;
+        let walk = item.walk.lower(&mut scope)?;
         let arguments = item
             .relation
             .arguments
@@ -130,81 +130,87 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
     }
 }
 
-impl<'s, R: LinkRelation> Walk<R, Ident<'s>> {
-    /// The same walk with slots for names, which are visited in the order
-    /// they're written. Fails on a name used before it is saved.
-    pub(crate) fn resolve(
+/// A part of a walk that names saved words, lowered into one that numbers
+/// them as slots. The tree keeps its shape.
+///
+/// `@head:words` -> `@0:1`
+pub(crate) trait Lower<'s> {
+    /// The same part with slots for names.
+    type Lowered;
+
+    /// The lowered part. Names are visited in the order they're written,
+    /// and a name used before it is saved fails.
+    fn lower(
         &self,
         scope: &mut Scope<'s>,
-    ) -> Result<Walk<R, Slot>, SpannedError> {
-        let trips = self
-            .trips
-            .iter()
-            .map(|trip| trip.resolve(scope))
-            .collect::<Result<_, _>>()?;
-        Ok(Walk { trips })
+    ) -> Result<Self::Lowered, SpannedError>;
+}
+
+impl<'s, T: Lower<'s>> Lower<'s> for [T] {
+    type Lowered = Vec<T::Lowered>;
+
+    fn lower(
+        &self,
+        scope: &mut Scope<'s>,
+    ) -> Result<Vec<T::Lowered>, SpannedError> {
+        self.iter().map(|part| part.lower(scope)).collect()
     }
 }
 
-impl<'s, R: LinkRelation> Trip<R, Ident<'s>> {
-    /// The same trip with slots for names.
-    fn resolve(
+impl<'s, R: LinkRelation> Lower<'s> for Walk<R, Ident<'s>> {
+    type Lowered = Walk<R, Slot>;
+
+    fn lower(
+        &self,
+        scope: &mut Scope<'s>,
+    ) -> Result<Walk<R, Slot>, SpannedError> {
+        self.trips.lower(scope).map(|trips| Walk { trips })
+    }
+}
+
+impl<'s, R: LinkRelation> Lower<'s> for Trip<R, Ident<'s>> {
+    type Lowered = Trip<R, Slot>;
+
+    fn lower(
         &self,
         scope: &mut Scope<'s>,
     ) -> Result<Trip<R, Slot>, SpannedError> {
         Ok(Trip {
-            origin: self.origin.resolve(scope)?,
-            path: self.path.resolve(scope)?,
+            origin: self.origin.lower(scope)?,
+            path: self.path.lower(scope)?,
         })
     }
 }
 
-impl<'s> Origin<Ident<'s>> {
-    /// The same origin with a slot for its name.
-    fn resolve(
-        self,
+impl<'s> Lower<'s> for Origin<Ident<'s>> {
+    type Lowered = Origin<Slot>;
+
+    fn lower(
+        &self,
         scope: &mut Scope<'s>,
     ) -> Result<Origin<Slot>, SpannedError> {
-        match self {
+        match *self {
             Self::Anchor(end) => Ok(Origin::Anchor(end)),
             Self::Saved(name) => scope.saved_slot(name).map(Origin::Saved),
         }
     }
 }
 
-impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
-    /// The same path with slots for names.
-    fn resolve(
-        &self,
-        scope: &mut Scope<'s>,
-    ) -> Result<Path<R, Slot>, SpannedError> {
-        self.0
-            .iter()
-            .map(|part| part.resolve(scope))
-            .collect::<Result<_, _>>()
-            .map(Path)
-    }
+impl<'s, R: LinkRelation> Lower<'s> for Path<R, Ident<'s>> {
+    type Lowered = Path<R, Slot>;
 
-    /// This path with slots for names, as the body of a repetition. When
-    /// `quantifier` allows no copies, what it saves doesn't count
-    /// afterwards.
-    fn resolve_repeated(
+    fn lower(
         &self,
-        quantifier: Quantifier,
         scope: &mut Scope<'s>,
     ) -> Result<Path<R, Slot>, SpannedError> {
-        let before = scope.saved.clone();
-        let path = self.resolve(scope)?;
-        if quantifier.min == 0 {
-            scope.saved = before;
-        }
-        Ok(path)
+        self.0.lower(scope).map(Path)
     }
 }
 
-impl<'s, R: LinkRelation> Move<R, Ident<'s>> {
-    /// The same move with slots for names.
-    fn resolve(
+impl<'s, R: LinkRelation> Lower<'s> for Move<R, Ident<'s>> {
+    type Lowered = Move<R, Slot>;
+
+    fn lower(
         &self,
         scope: &mut Scope<'s>,
     ) -> Result<Move<R, Slot>, SpannedError> {
@@ -215,34 +221,53 @@ impl<'s, R: LinkRelation> Move<R, Ident<'s>> {
             },
             Self::Save(name) => Move::Save(scope.save(*name)?),
             Self::Choice(alternatives) => {
-                Move::Choice(Self::resolve_choice(alternatives, scope)?)
+                Move::Choice(Self::lower_choice(alternatives, scope)?)
             }
             Self::Repeat { path, quantifier } => Move::Repeat {
-                path: path.resolve_repeated(*quantifier, scope)?,
+                path: path.lower_repeated(*quantifier, scope)?,
                 quantifier: *quantifier,
             },
         })
     }
+}
 
-    /// `alternatives` with slots for names, each starting from what was
-    /// saved before it. Afterwards, a name counts as saved only when every
-    /// alternative saved it.
-    fn resolve_choice(
+impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
+    /// This path lowered as the body of a repetition. When `quantifier`
+    /// allows no copies, what it saves doesn't count afterwards.
+    fn lower_repeated(
+        &self,
+        quantifier: Quantifier,
+        scope: &mut Scope<'s>,
+    ) -> Result<Path<R, Slot>, SpannedError> {
+        let before = scope.saved.clone();
+        let path = self.lower(scope)?;
+        if quantifier.min == 0 {
+            scope.saved = before;
+        }
+        Ok(path)
+    }
+}
+
+impl<'s, R: LinkRelation> Move<R, Ident<'s>> {
+    /// `alternatives` lowered, each starting from what was saved before
+    /// it. Afterwards, a name counts as saved only when every alternative
+    /// saved it.
+    fn lower_choice(
         alternatives: &[Path<R, Ident<'s>>],
         scope: &mut Scope<'s>,
     ) -> Result<Vec<Path<R, Slot>>, SpannedError> {
         let before = scope.saved.clone();
         let mut common: Option<Saved> = None;
-        let mut resolved = Vec::new();
+        let mut lowered = Vec::new();
         for alternative in alternatives {
             scope.saved = before.clone();
-            resolved.push(alternative.resolve(scope)?);
+            lowered.push(alternative.lower(scope)?);
             match &mut common {
                 Some(common) => common.keep_common(&scope.saved),
                 None => common = Some(scope.saved.clone()),
             }
         }
         scope.saved = common.expect("a choice has an alternative");
-        Ok(resolved)
+        Ok(lowered)
     }
 }

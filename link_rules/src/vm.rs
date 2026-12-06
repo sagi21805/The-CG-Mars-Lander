@@ -198,7 +198,7 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
             Origin::Anchor(LinkEnd::Right) => self.anchor.right,
             Origin::Saved(slot) => captures
                 .last(slot)
-                .expect("resolving checked that the name is saved"),
+                .expect("lowering checked that the name is saved"),
         }
     }
 

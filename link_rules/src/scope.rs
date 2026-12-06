@@ -1,4 +1,4 @@
-//! The names of the rule or concept being resolved, and what is surely
+//! The names of the rule or concept being lowered, and what is surely
 //! saved at each point of its walk, so a name can't be used before it is
 //! saved.
 
@@ -61,7 +61,7 @@ impl<'s> Scope<'s> {
 
     /// The slot of `name`. A rule numbers a name the first time it sees
     /// it, and a concept knows only its own three.
-    fn slot(&mut self, name: &'s str) -> Result<Slot, ErrorKind> {
+    fn slot_of(&mut self, name: &'s str) -> Result<Slot, ErrorKind> {
         if let Some(index) =
             self.names.iter().position(|known| *known == name)
         {
@@ -80,7 +80,7 @@ impl<'s> Scope<'s> {
     }
 
     /// How many slots the scope uses.
-    pub(crate) fn slots(&self) -> u16 { Slot::new(self.names.len()).0 }
+    pub(crate) fn slots(&self) -> u16 { self.names.len() as u16 }
 
     /// Whether a concept is sure to save `words`.
     pub(crate) fn saves_words(&self) -> bool { self.saved.contains(WORDS) }
@@ -91,7 +91,7 @@ impl<'s> Scope<'s> {
         name: Ident<'s>,
     ) -> Result<Slot, SpannedError> {
         let slot = self
-            .slot(name.text)
+            .slot_of(name.text)
             .map_err(|kind| SpannedError::new(name.at, kind))?;
         self.saved.0.insert(slot);
         Ok(slot)
@@ -104,13 +104,10 @@ impl<'s> Scope<'s> {
         name: Ident<'s>,
     ) -> Result<Slot, SpannedError> {
         let error = |kind| SpannedError::new(name.at, kind);
-        let slot = self.slot(name.text).map_err(error)?;
-        match self.saved.contains(slot) {
-            true => Ok(slot),
-            false => {
-                Err(error(ErrorKind::UnsavedName(name.text.to_owned())))
-            }
-        }
+        let slot = self.slot_of(name.text).map_err(error)?;
+        self.saved.contains(slot).then_some(slot).ok_or_else(|| {
+            error(ErrorKind::UnsavedName(name.text.to_owned()))
+        })
     }
 
     /// A call of the concept whose walk is `body`, from the word saved to

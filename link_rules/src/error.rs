@@ -38,7 +38,7 @@ impl SpannedError {
     }
 }
 
-/// What is wrong, found while reading a file or resolving its names.
+/// What is wrong, found while reading a file or lowering it.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ErrorKind {
     /// The text doesn't match the grammar.

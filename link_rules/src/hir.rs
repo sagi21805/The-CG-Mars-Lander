@@ -9,7 +9,7 @@ use link_grammar::LinkRelation;
 
 use crate::link_pattern::LinkPattern;
 
-/// A rule with every name resolved, and the relation it builds.
+/// A rule with every name lowered to a slot, and the relation it builds.
 #[derive(Debug)]
 pub(crate) struct Rule<R: LinkRelation> {
     /// The patterns a starting link may match.
