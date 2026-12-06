@@ -87,7 +87,10 @@ impl<'s> Scope<'s, Rule> {
         let call_slots = [word, words, quantity];
         ConceptCall {
             walk: concept.renamed(&|slot| call_slots[slot.index()]),
-            slots: ConceptSlots { words, quantity },
+            slots: ConceptSlots {
+                words,
+                quantity: Some(quantity),
+            },
         }
     }
 }

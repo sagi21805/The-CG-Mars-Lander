@@ -406,18 +406,29 @@ impl<'s> Parse<'s> for RelationCall<'s> {
     }
 }
 
-/// `name "(" name ")"`, a call of a concept from a saved word.
-pub(crate) struct Argument<'s> {
-    /// The concept.
-    pub concept: Ident<'s>,
-    /// The saved name it starts from.
-    pub word: Ident<'s>,
+/// `name [ "(" name ")" ]`, a saved word, or a call of a concept from
+/// one.
+pub(crate) enum Argument<'s> {
+    /// `m`, a concept whose words are the ones saved to `m`.
+    Saved(Ident<'s>),
+    /// `noun(subj)`
+    Call {
+        /// The concept.
+        concept: Ident<'s>,
+        /// The saved name it starts from.
+        word: Ident<'s>,
+    },
 }
 
 impl<'s> Parse<'s> for Argument<'s> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let concept = input.parse()?;
-        let Parenthesized(word) = input.parse()?;
-        Ok(Self { concept, word })
+        let name = input.parse()?;
+        let Some(Parenthesized(word)) = input.parse()? else {
+            return Ok(Self::Saved(name));
+        };
+        Ok(Self::Call {
+            concept: name,
+            word,
+        })
     }
 }

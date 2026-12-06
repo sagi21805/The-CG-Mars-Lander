@@ -35,13 +35,30 @@ pub(crate) struct ConceptCall<R: LinkRelation> {
     pub slots: ConceptSlots,
 }
 
+impl<R: LinkRelation> ConceptCall<R> {
+    /// The concept of a bare saved name. It has no walk, and its words
+    /// are the ones saved to `slot`.
+    ///
+    /// `m` -> words `m`, no quantity
+    pub(crate) fn saved(slot: Slot) -> Self {
+        Self {
+            walk: Walk { trips: Vec::new() },
+            slots: ConceptSlots {
+                words: slot,
+                quantity: None,
+            },
+        }
+    }
+}
+
 /// Where an inlined concept left its words.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ConceptSlots {
     /// The words that name the concept.
     pub words: Slot,
-    /// The words that count it.
-    pub quantity: Slot,
+    /// The words that count it, or `None` for a bare saved name, which
+    /// has no count.
+    pub quantity: Option<Slot>,
 }
 
 /// A block, which is trips in written order. `N` is how it refers to a

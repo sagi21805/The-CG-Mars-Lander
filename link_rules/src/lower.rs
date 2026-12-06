@@ -103,18 +103,36 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         })
     }
 
-    /// A call of a concept declared above, from a saved word.
+    /// A saved word as its own concept, or a call of a concept declared
+    /// above from a saved word.
     fn argument(
         &self,
         argument: Argument<'s>,
         scope: &mut Scope<'s, scope::Rule>,
     ) -> Result<ConceptCall<R>, SpannedError> {
-        let concept = argument.concept;
+        match argument {
+            Argument::Saved(name) => {
+                scope.saved_slot(name).map(ConceptCall::saved)
+            }
+            Argument::Call { concept, word } => {
+                self.concept_call(concept, word, scope)
+            }
+        }
+    }
+
+    /// A call of the concept named `concept`, declared above, from the
+    /// word saved to `word`.
+    fn concept_call(
+        &self,
+        concept: Ident<'s>,
+        word: Ident<'s>,
+        scope: &mut Scope<'s, scope::Rule>,
+    ) -> Result<ConceptCall<R>, SpannedError> {
         let Some(body) = self.concepts.get(concept.text) else {
             let kind = ErrorKind::UnknownConcept(concept.text.to_owned());
             return Err(SpannedError::new(concept.at, kind));
         };
-        let word = scope.saved_slot(argument.word)?;
+        let word = scope.saved_slot(word)?;
         Ok(scope.concept_call(body, word))
     }
 }

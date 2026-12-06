@@ -1,9 +1,5 @@
 // Fuchs's rules for English (theory.pdf, §4.4, §5.1 and §6.2 to §6.4).
 
-concept:single(head) {
-    @head:words
-}
-
 // The verb and its auxiliaries. Eq. 5.5 follows PP and eq. 5.7 follows I.
 concept:verb(head) {
     @head:words,
@@ -61,7 +57,7 @@ object([O]) {
 adverb_after_verb([MVa]) {
     ^.L:v,
     ^.R:m
-} => Manner(verb(v), single(m)) ;
+} => Manner(verb(v), m) ;
 
 //  +----------Ds**x----------+
 //  |      +----Em---+----A---+--Ss*s-+
@@ -72,7 +68,7 @@ adverb_after_verb([MVa]) {
 adverb_before_verb([Em]) {
     ^.R:v,
     ^.L:m
-} => Manner(verb(v), single(m)) ;
+} => Manner(verb(v), m) ;
 
 //  +Ds**c+---Ss*s--+---MVp--+--Js--+
 //  |     |         |   ^^^  |  ^^  |
@@ -82,7 +78,7 @@ adverb_before_verb([Em]) {
 preposition([MVp]) {
     ^.L:head,
     ^.R:prep->[J].R:obj
-} => Prepositional(verb(head), single(prep), noun(obj)) ;
+} => Prepositional(verb(head), prep, noun(obj)) ;
 
 // +Ds**c+-Ss*s-+--Ou--+
 // |     | ^^^^ |  ^^  |
@@ -159,7 +155,7 @@ purpose([MVi]) {
 adjective([A]) {
     ^.R:thing,
     ^.L:quality
-} => Attribute(noun(thing), single(quality)) ;
+} => Attribute(noun(thing), quality) ;
 
 //  +------Ds**x-----+
 //  |      +----AN---+--Ss*s--+
@@ -170,7 +166,7 @@ adjective([A]) {
 noun_modifier([AN]) {
     ^.R:thing,
     ^.L:quality
-} => Attribute(noun(thing), single(quality)) ;
+} => Attribute(noun(thing), quality) ;
 
 //       +----Osm----+     +---Js---+
 //       |    ^^^    |     |   ^^   |

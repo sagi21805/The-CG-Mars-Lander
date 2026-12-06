@@ -122,7 +122,10 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
         Concept {
             words: self.words_in(captures, slots.words),
             context: Context {
-                quantity: self.words_in(captures, slots.quantity),
+                quantity: slots
+                    .quantity
+                    .map(|slot| self.words_in(captures, slot))
+                    .unwrap_or_default(),
                 ..Context::default()
             },
         }

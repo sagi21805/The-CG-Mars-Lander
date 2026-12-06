@@ -25,7 +25,7 @@ quantifier = "?" | "*" | "+"                      (* greedy *)
            | "{" number [ "," [ number ] ] "}" ;
 
 relation   = relation_name "(" argument { "," argument } ")" ;
-argument   = name "(" name ")" ;             (* concept(saved_word) *)
+argument   = name [ "(" name ")" ] ;         (* saved_word, concept(saved_word) *)
 
 name          = lower { lower | digit | "_" } ;
 relation_name = upper { upper | lower } ;
@@ -56,6 +56,9 @@ digit         = "0" | ... | "9" ;
      once each, in sentence order. A concept's input word is its
      parameter, which is the caller's name, so the concept can't save to
      it.
+   - An argument that is a bare name is a concept whose words are every
+     word saved to the name, once each, in sentence order, and which has
+     no quantity.
    - A save must happen, so a name is saved outside every choice and
      repetition. Only a concept's `words` and `quantity` may be saved
      inside one, and such a save doesn't make the name surely saved. A
