@@ -4,19 +4,15 @@
 //! and repetition has run. Inside one, a [`NestedScope`] saves.
 
 use std::collections::BTreeSet;
-use std::iter;
 
 use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::{
-    ConceptCall, ConceptSlots, Move, Origin, Path, Rename, Slot, Trip,
-    Walk,
-};
+use crate::hir::{ConceptCall, ConceptSlots, Rename, Slot, Walk};
 use crate::token::Ident;
 
-/// A concept's slots, in this order. A call gives each one a new slot in
-/// the rule that calls it.
+/// A concept's slots, in this order. A call maps the parameter to the
+/// caller's word, and gives the others new slots in the rule.
 const CONCEPT_NAMES: [&str; 3] = ["", "words", "quantity"];
 
 /// The word the caller passes.
@@ -24,9 +20,6 @@ const PARAMETER: Slot = Slot(0);
 
 /// The words that name the concept.
 const WORDS: Slot = Slot(1);
-
-/// The words that count it.
-const QUANTITY: Slot = Slot(2);
 
 /// The names of one rule or concept. `K` says which, and holds what only
 /// that kind keeps.
@@ -77,29 +70,23 @@ impl<'s> Scope<'s, Rule> {
     pub(crate) fn slots(&self) -> u16 { self.names.len() as u16 }
 
     /// A call of the concept whose walk is `concept`, from the word saved
-    /// to `word`. The concept's parameter, `words` and `quantity` get new
-    /// slots after the rule's, and the parameter starts as `word`.
+    /// to `word`. The concept's parameter becomes `word`, and its `words`
+    /// and `quantity` get new slots after the rule's.
     ///
-    /// `noun(subj) -> @subj:head', then noun's walk on head', words',
-    /// quantity'`
+    /// `noun(subj)` -> noun's walk with head -> subj, words -> words',
+    /// quantity -> quantity'
     pub(crate) fn concept_call<R: LinkRelation>(
         &mut self,
         concept: &Walk<R, Slot>,
         word: Slot,
     ) -> ConceptCall<R> {
-        // In the order of `CONCEPT_NAMES`, so a concept's slot indexes it.
         // An empty name, because a written name is never empty.
-        let call_slots = [self.push(""), self.push(""), self.push("")];
-        let [parameter, words, quantity] = call_slots;
-        let pass_word = Trip {
-            origin: Origin::Saved(word),
-            path: Path(vec![Move::Save(parameter)]),
-        };
-        let body = concept.renamed(&|slot| call_slots[slot.index()]);
+        let words = self.push("");
+        let quantity = self.push("");
+        // In the order of `CONCEPT_NAMES`, so a concept's slot indexes it.
+        let call_slots = [word, words, quantity];
         ConceptCall {
-            walk: Walk {
-                trips: iter::once(pass_word).chain(body.trips).collect(),
-            },
+            walk: concept.renamed(&|slot| call_slots[slot.index()]),
             slots: ConceptSlots { words, quantity },
         }
     }
@@ -125,6 +112,15 @@ impl<'s> Scope<'s, Concept> {
                 name: name.to_owned(),
                 parameter: self.names[PARAMETER.index()].to_owned(),
             })
+    }
+
+    /// The slot of `words` or `quantity`, the names a concept saves to.
+    /// Its parameter is the caller's word, so it can't be saved to.
+    fn output_slot(&self, name: &str) -> Result<Slot, ErrorKind> {
+        let slot = self.known_slot(name)?;
+        (slot != PARAMETER)
+            .then_some(slot)
+            .ok_or_else(|| ErrorKind::ParameterSave(name.to_owned()))
     }
 
     /// Whether the concept is sure to save `words`.
@@ -202,7 +198,7 @@ impl<'s> ScopeKind<'s> for Concept {
         scope: &mut Scope<'s, Self>,
         name: &'s str,
     ) -> Result<Slot, ErrorKind> {
-        let slot = scope.known_slot(name)?;
+        let slot = scope.output_slot(name)?;
         scope.kind.saved.insert(slot);
         Ok(slot)
     }
@@ -212,10 +208,7 @@ impl<'s> ScopeKind<'s> for Concept {
         scope: &Scope<'s, Self>,
         name: &'s str,
     ) -> Result<Slot, ErrorKind> {
-        let slot = scope.known_slot(name)?;
-        matches!(slot, WORDS | QUANTITY)
-            .then_some(slot)
-            .ok_or_else(|| ErrorKind::NestedSave(name.to_owned()))
+        scope.output_slot(name)
     }
 
     fn saved_slot(

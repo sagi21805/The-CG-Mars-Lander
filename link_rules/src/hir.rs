@@ -28,8 +28,8 @@ pub(crate) struct Rule<R: LinkRelation> {
 /// A concept inlined into a rule, with the slots its walk saves to.
 #[derive(Debug)]
 pub(crate) struct ConceptCall<R: LinkRelation> {
-    /// A trip that saves the caller's word as the parameter, then the
-    /// concept's trips.
+    /// The concept's walk on the rule's slots, with the caller's word as
+    /// its parameter.
     pub walk: Walk<R, Slot>,
     /// Where the walk leaves the concept's words.
     pub slots: ConceptSlots,

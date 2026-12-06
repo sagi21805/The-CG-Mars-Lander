@@ -94,6 +94,9 @@ pub(crate) enum ErrorKind {
          concept's `words` and `quantity` may be saved"
     )]
     NestedSave(String),
+    /// A concept saves to its parameter, which is the caller's word.
+    #[error("`{0}` is the caller's word, so the concept can't save to it")]
+    ParameterSave(String),
     /// The concept can finish without saving `words`.
     #[error("the concept `{0}` may not save `words`")]
     ConceptWithoutWords(String),

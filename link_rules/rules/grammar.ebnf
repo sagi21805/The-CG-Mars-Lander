@@ -54,7 +54,8 @@ digit         = "0" | ... | "9" ;
    - A saved name holds every word saved to it. `@name` and `concept(name)`
      use the last one. A concept's `words` and `quantity` take all of them,
      once each, in sentence order. A concept's input word is its
-     parameter.
+     parameter, which is the caller's name, so the concept can't save to
+     it.
    - A save must happen, so a name is saved outside every choice and
      repetition. Only a concept's `words` and `quantity` may be saved
      inside one, and such a save doesn't make the name surely saved. A
@@ -70,4 +71,4 @@ digit         = "0" | ... | "9" ;
      concept's `words` and `quantity` saved inside a choice or a
      repetition. A concept that may not save `words`, names anything but
      its parameter, `words` and `quantity`, calls its parameter `words` or
-     `quantity`, or uses `^`. *)
+     `quantity`, saves to its parameter, or uses `^`. *)
