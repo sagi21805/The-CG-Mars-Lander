@@ -196,16 +196,14 @@ fn item<'s, R: LinkRelation>(
     atom(input)?.with_suffixes(input)
 }
 
-/// `links end | "(" choice ")"`. A list of links becomes a choice in list
+/// `step | group`, where a step is `links end` and a group is
+/// `"(" choice ")"`. A step's list of links becomes a choice in list
 /// order.
+///
+/// `[G | AN].L -> (G.L | AN.L)`
 fn atom<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
 ) -> Result<Path<R, Ident<'s>>, SpannedError> {
-    if let Some(Parenthesized(path)) =
-        Parenthesized::parse_optional_with(input, choice)?
-    {
-        return Ok(path);
-    }
     if let Some(Links(links)) = input.parse()? {
         let end = input.parse()?;
         let steps = links
@@ -213,7 +211,12 @@ fn atom<'s, R: LinkRelation>(
             .map(|link| Path(vec![Move::Step { link, end }]));
         return Ok(Path::choice(steps.collect()));
     }
-    Err(input.error(ErrorKind::Expected("a step")))
+    if let Some(Parenthesized(path)) =
+        Parenthesized::parse_optional_with(input, choice)?
+    {
+        return Ok(path);
+    }
+    Err(input.error(ErrorKind::Expected("`[` or `(`")))
 }
 
 impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
@@ -300,40 +303,33 @@ impl<'s> Parse<'s> for LinkEnd {
     }
 }
 
-/// `link | "[" link { "|" link } "]"`, in list order.
+/// `"[" link { "|" link } "]"`, in list order.
 pub(crate) struct Links<R: LinkRelation>(pub Vec<LinkPattern<R>>);
 
 impl<'s, R: LinkRelation> Parse<'s> for Links<R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        input
-            .parse::<Option<Self>>()?
-            .ok_or_else(|| input.error(ErrorKind::Expected("a link")))
+        let Bracketed(links): Bracketed<Punctuated<_, Token![|]>> =
+            input.parse()?;
+        Ok(Self(links.into_iter().collect()))
     }
 }
 
-/// Links, if a `[` or a link comes next.
+/// Links, if a `[` comes next.
 impl<'s, R: LinkRelation> Parse<'s> for Option<Links<R>> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         let list: Option<Bracketed<Punctuated<_, Token![|]>>> =
             input.parse()?;
-        if let Some(Bracketed(links)) = list {
-            return Ok(Some(Links(links.into_iter().collect())));
-        }
-        let link = input.parse::<Option<LinkPattern<R>>>()?;
-        Ok(link.map(|link| Links(vec![link])))
+        Ok(
+            list.map(|Bracketed(links)| {
+                Links(links.into_iter().collect())
+            }),
+        )
     }
 }
 
 impl<'s, R: LinkRelation> Parse<'s> for LinkPattern<R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         Self::from_word(input.parse()?)
-    }
-}
-
-/// A link, if one comes next.
-impl<'s, R: LinkRelation> Parse<'s> for Option<LinkPattern<R>> {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        input.read().map(LinkPattern::from_word).transpose()
     }
 }
 

@@ -13,11 +13,13 @@ origin     = "^" end | "@" name ;            (* starting link, saved word *)
 choice     = sequence { "|" sequence } ;     (* left side has priority *)
 sequence   = item { "->" item } ;
 item       = atom { postfix } ;              (* apply left to right *)
-atom       = links end | "(" choice ")" ;
+atom       = step | group ;                  (* what a postfix applies to *)
+step       = links end ;
+group      = "(" choice ")" ;
 postfix    = quantifier | ":" name ;
 end        = ".L" | ".R" ;
 
-links      = link | "[" link { "|" link } "]" ;   (* list order is priority *)
+links      = "[" link { "|" link } "]" ;    (* list order is priority *)
 link       = upper { upper } { lower | digit | "*" } [ "!" ] ;
 quantifier = "?" | "*" | "+"                      (* greedy *)
            | "{" number [ "," [ number ] ] "}" ;
@@ -33,11 +35,14 @@ upper         = "A" | ... | "Z" ;
 digit         = "0" | ... | "9" ;
 
 (* Meaning.
-   - A step `X.L` or `X.R` follows an `X` link from the current word and
-     lands on the link's left or right word, Fuchs's `[word]Δ_L X` and
-     `[word]Δ_R X` (theory.pdf, §5.1, eq. 5.1 to 5.4). `^.L` and `^.R` are
-     the ends of the rule's starting link. `!` requires exactly that
-     subscript.
+   - A step `[X].L` or `[X].R` follows an `X` link from the current word
+     and lands on the link's left or right word, Fuchs's `[word]Δ_L X` and
+     `[word]Δ_R X` (theory.pdf, §5.1, eq. 5.1 to 5.4). `[X | Y].L` follows
+     an `X` or a `Y` link. `^.L` and `^.R` are the ends of the rule's
+     starting link. `!` requires exactly that subscript.
+   - An atom is what a postfix applies to. It is a step, which starts with
+     `[`, or a group, which starts with `(` and holds a choice or a
+     sequence, such as `([D].L:quantity->[NN].L:quantity*)?`.
    - A block holds the path of a rule or a concept. Inside a path, `{`
      starts a range quantifier instead. Links and a concept's parameter
      take no quantifier, so a `{` after them always starts a block.

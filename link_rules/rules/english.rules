@@ -18,7 +18,7 @@ concept:verb(head) {
 // dollars", and link-grammar 5.13.2 labels that link NIn.
 concept:noun(head) {
     @head:words->[G | AN | GN].L:words*,
-    @head->([Dmcn! | NIn!].L:quantity->NN.L:quantity*)?
+    @head->([Dmcn! | NIn!].L:quantity->[NN].L:quantity*)?
 }
 
 // +Ds**c+-Ss*s-+--Ou--+
@@ -38,7 +38,7 @@ subject([Ss | Sp]) {
 //  |     |       |       |      |         |
 // the girl.n that.j-r eats.v pie.n-u smiled.v-d
 //     subj            v
-relative_subject(Bs) {
+relative_subject([Bs]) {
     ^.L:subj,
     ^.R:v
 } => Agent(noun(subj), verb(v)) ;
@@ -48,7 +48,7 @@ relative_subject(Bs) {
 // |     |      |      |
 // a  girl.n eats.v pie.n-u
 //           v      obj
-object(O) {
+object([O]) {
     ^.L:v,
     ^.R:obj
 } => Object(verb(v), noun(obj)) ;
@@ -58,7 +58,7 @@ object(O) {
 //  |     |      |      |
 // the girl.n eats.v fast.e
 //            v      m
-adverb_after_verb(MVa) {
+adverb_after_verb([MVa]) {
     ^.L:v,
     ^.R:m
 } => Manner(verb(v), single(m)) ;
@@ -69,7 +69,7 @@ adverb_after_verb(MVa) {
 //  |      |         |        |       |
 // the privately managed.v firm.n grew.v-d
 //     m         v
-adverb_before_verb(Em) {
+adverb_before_verb([Em]) {
     ^.R:v,
     ^.L:m
 } => Manner(verb(v), single(m)) ;
@@ -79,9 +79,9 @@ adverb_before_verb(Em) {
 //  |     |         |        |      |
 // the firm.n invested.v-d in.r Hungary.l
 //            head         prep obj
-preposition(MVp) {
+preposition([MVp]) {
     ^.L:head,
-    ^.R:prep->J.R:obj
+    ^.R:prep->[J].R:obj
 } => Prepositional(verb(head), single(prep), noun(obj)) ;
 
 // +Ds**c+-Ss*s-+--Ou--+
@@ -89,7 +89,7 @@ preposition(MVp) {
 // |     |      |      |
 // a  girl.n eats.v pie.n-u
 //    subj   v      obj
-svo(O) {
+svo([O]) {
     ^.R:obj,
     ^.L:v->[PP! | I!].L*->[Ss | Sp].L:subj
 } => Svo(noun(subj), verb(v), noun(obj)) ;
@@ -102,7 +102,7 @@ svo(O) {
 // subj         v               obj
 infinitive_svo([Ss | Sp]) {
     ^.L:subj,
-    ^.R:v->TO.R->I.R:obj
+    ^.R:v->[TO].R->[I].R:obj
 } => Svo(noun(subj), verb(v), verb(obj)) ;
 
 //  +--Ss-+----Pg---+---Op---+
@@ -113,7 +113,7 @@ infinitive_svo([Ss | Sp]) {
 //    v
 participle_svo([Ss | Sp]) {
     ^.L:subj,
-    ^.R:v->Pg.R:obj
+    ^.R:v->[Pg].R:obj
 } => Svo(noun(subj), verb(v), verb(obj)) ;
 
 //        +--------------Ss*s--------------+
@@ -124,9 +124,9 @@ participle_svo([Ss | Sp]) {
 //  |     |       |       |      |         |
 // the girl.n that.j-r eats.v pie.n-u smiled.v-d
 //     subj            v      obj
-sub_svo(Bs) {
+sub_svo([Bs]) {
     ^.L:subj,
-    ^.R:v->[PP! | I!].R*->O.R:obj
+    ^.R:v->[PP! | I!].R*->[O].R:obj
 } => SubSvo(noun(subj), verb(v), noun(obj)) ;
 
 //     +---YS--+---Dmu--+----Ss----+
@@ -136,7 +136,7 @@ sub_svo(Bs) {
 // owner          owned
 possessive([YS | YP]) {
     ^.L:owner,
-    ^.R->D.R:owned
+    ^.R->[D].R:owned
 } => Possessive(noun(owner), noun(owned)) ;
 
 //  +Ds**c+--Ss*s--+--MVi--+--I--+---Ou--+
@@ -144,9 +144,9 @@ possessive([YS | YP]) {
 //  |     |        |       |     |       |
 // the firm.n worked.v-d to.r earn.v money.n-u
 //            base            v      obj
-purpose(MVi) {
+purpose([MVi]) {
     ^.L:base,
-    ^.R->I.R:v->O.R:obj
+    ^.R->[I].R:v->[O].R:obj
 } => Purpose(verb(base), verb(v), noun(obj)) ;
 
 //  +---Ds**x--+
@@ -156,7 +156,7 @@ purpose(MVi) {
 // the big.a dog.n barks.v
 //     quality
 //           thing
-adjective(A) {
+adjective([A]) {
     ^.R:thing,
     ^.L:quality
 } => Attribute(noun(thing), single(quality)) ;
@@ -167,7 +167,7 @@ adjective(A) {
 //  |      |         |        |
 // the stock.n-u market.n fell.v-d
 //     quality   thing
-noun_modifier(AN) {
+noun_modifier([AN]) {
     ^.R:thing,
     ^.L:quality
 } => Attribute(noun(thing), single(quality)) ;
@@ -180,5 +180,5 @@ noun_modifier(AN) {
 // he was.v-d the owner.n of the bank.n
 //                obj            owner
 object_of_object([Ost | Opt | Osm | Oum]) {
-    ^.R:obj->[Mp | Mf].R->J.R:owner
+    ^.R:obj->[Mp | Mf].R->[J].R:owner
 } => ObjectOfObject(noun(obj), noun(owner)) ;
