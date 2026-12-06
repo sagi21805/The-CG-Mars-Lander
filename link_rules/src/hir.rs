@@ -125,65 +125,65 @@ pub(crate) enum Move<R: LinkRelation, N> {
 }
 
 impl<R: LinkRelation> Walk<R, Slot> {
-    /// The same walk with every slot moved up by `base`, to inline a
+    /// The same walk with every slot replaced by `rename`'s, to inline a
     /// concept.
     ///
-    /// `@head:words` with base 3 -> `@3:4`
-    pub(crate) fn shifted(&self, base: u16) -> Self {
+    /// `@head:words` with head -> 3, words -> 4 gives `@3:4`
+    pub(crate) fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
         Self {
             trips: self
                 .trips
                 .iter()
-                .map(|trip| trip.shifted(base))
+                .map(|trip| trip.renamed(rename))
                 .collect(),
         }
     }
 }
 
 impl<R: LinkRelation> Trip<R, Slot> {
-    /// The same trip with every slot moved up by `base`.
-    fn shifted(&self, base: u16) -> Self {
+    /// The same trip with every slot replaced by `rename`'s.
+    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
         Self {
-            origin: self.origin.shifted(base),
-            path: self.path.shifted(base),
+            origin: self.origin.renamed(rename),
+            path: self.path.renamed(rename),
         }
     }
 }
 
 impl Origin<Slot> {
-    /// The same origin with its slot moved up by `base`.
-    fn shifted(self, base: u16) -> Self {
+    /// The same origin with its slot replaced by `rename`'s.
+    fn renamed(self, rename: &impl Fn(Slot) -> Slot) -> Self {
         match self {
             Self::Anchor(end) => Self::Anchor(end),
-            Self::Saved(slot) => Self::Saved(slot.shifted(base)),
+            Self::Saved(slot) => Self::Saved(rename(slot)),
         }
     }
 }
 
 impl<R: LinkRelation> Path<R, Slot> {
-    /// The same path with every slot moved up by `base`.
-    fn shifted(&self, base: u16) -> Self {
-        Self(self.0.iter().map(|part| part.shifted(base)).collect())
+    /// The same path with every slot replaced by `rename`'s.
+    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
+        Self(self.0.iter().map(|part| part.renamed(rename)).collect())
     }
 }
 
 impl<R: LinkRelation> Move<R, Slot> {
-    /// The same move with every slot moved up by `base`.
-    fn shifted(&self, base: u16) -> Self {
+    /// The same move with every slot replaced by `rename`'s.
+    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
         match self {
             Self::Step { link, end } => Self::Step {
                 link: *link,
                 end: *end,
             },
-            Self::Save(slot) => Self::Save(slot.shifted(base)),
+            Self::Save(slot) => Self::Save(rename(*slot)),
             Self::Choice(alternatives) => Self::Choice(
                 alternatives
                     .iter()
-                    .map(|alternative| alternative.shifted(base))
+                    .map(|alternative| alternative.renamed(rename))
                     .collect(),
             ),
             Self::Repeat { path, quantifier } => Self::Repeat {
-                path: path.shifted(base),
+                path: path.renamed(rename),
                 quantifier: *quantifier,
             },
         }
@@ -238,7 +238,4 @@ impl Slot {
 
     /// The position among the captures.
     pub(crate) fn index(self) -> usize { usize::from(self.0) }
-
-    /// The same slot moved up by `base`, for an inlined concept.
-    pub(crate) fn shifted(self, base: u16) -> Self { Self(self.0 + base) }
 }

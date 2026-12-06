@@ -4,6 +4,7 @@
 //! repetition has run.
 
 use std::collections::BTreeSet;
+use std::iter;
 
 use link_grammar::LinkRelation;
 
@@ -13,8 +14,8 @@ use crate::hir::{
 };
 use crate::token::Ident;
 
-/// A concept's slots, in this order. Inlining moves them past the slots
-/// of the rule that calls it.
+/// A concept's slots, in this order. A call gives each one a new slot in
+/// the rule that calls it.
 const CONCEPT_NAMES: [&str; 3] = ["", "words", "quantity"];
 
 /// The word the caller passes.
@@ -140,32 +141,38 @@ impl<'s> Scope<'s> {
         })
     }
 
-    /// A call of the concept whose walk is `body`, from the word saved to
-    /// `word`. The concept gets fresh slots after the rule's.
+    /// A call of the concept whose walk is `concept`, from the word saved
+    /// to `word`. The concept's parameter, `words` and `quantity` get new
+    /// slots after the rule's, and the parameter starts as `word`.
     ///
-    /// `noun(subj) -> @subj:p, <noun's trips with slots p, w, q>`
-    pub(crate) fn call<R: LinkRelation>(
+    /// `noun(subj) -> @subj:head', then noun's walk on head', words',
+    /// quantity'`
+    pub(crate) fn concept_call<R: LinkRelation>(
         &mut self,
-        body: &Walk<R, Slot>,
+        concept: &Walk<R, Slot>,
         word: Slot,
     ) -> ConceptCall<R> {
-        let base = self.slots();
-        self.names.extend([""; CONCEPT_NAMES.len()]);
-        let parameter = Trip {
+        // In the order of `CONCEPT_NAMES`, so a concept's slot indexes it.
+        let call_slots =
+            [self.new_slot(), self.new_slot(), self.new_slot()];
+        let [parameter, words, quantity] = call_slots;
+        let pass_word = Trip {
             origin: Origin::Saved(word),
-            path: Path(vec![Move::Save(PARAMETER.shifted(base))]),
+            path: Path(vec![Move::Save(parameter)]),
         };
-        let mut walk = Walk {
-            trips: vec![parameter],
-        };
-        walk.trips.extend(body.shifted(base).trips);
+        let body = concept.renamed(&|slot| call_slots[slot.index()]);
         ConceptCall {
-            walk,
-            slots: ConceptSlots {
-                words: WORDS.shifted(base),
-                quantity: QUANTITY.shifted(base),
+            walk: Walk {
+                trips: iter::once(pass_word).chain(body.trips).collect(),
             },
+            slots: ConceptSlots { words, quantity },
         }
+    }
+
+    /// A slot that no written name has, because a name is never empty.
+    fn new_slot(&mut self) -> Slot {
+        self.names.push("");
+        Slot::new(self.names.len() - 1)
     }
 }
 

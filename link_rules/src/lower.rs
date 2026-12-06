@@ -126,7 +126,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
             return Err(SpannedError::new(concept.at, kind));
         };
         let word = scope.saved_slot(argument.word)?;
-        Ok(scope.call(body, word))
+        Ok(scope.concept_call(body, word))
     }
 }
 
