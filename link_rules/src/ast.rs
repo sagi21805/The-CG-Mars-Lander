@@ -11,7 +11,9 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{LinkEnd, Move, Origin, Path, Quantifier, Trip, Walk};
-use crate::link_pattern::{LinkPattern, Matching, SUBSCRIPT_POSITIONS};
+use crate::link_pattern::{
+    LinkPattern, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
+};
 use crate::parse::{
     Braced, Bracketed, Parenthesized, Parse, ParseStream, Punctuated,
 };
@@ -334,15 +336,24 @@ impl<'s, R: LinkRelation> Parse<'s> for LinkPattern<R> {
 }
 
 impl<R: LinkRelation> LinkPattern<R> {
-    /// The pattern that one link label writes.
+    /// The pattern that one link label writes. A `!` makes it exact.
     ///
-    /// `MVp -> at least MVp`, `PP! -> exactly PP`
+    /// `MVp -> AtLeast(MVp)`, `PP! -> Exact(PP)`
     fn from_word(word: UpperWord<'_>) -> Result<Self, SpannedError> {
-        let error = |kind| SpannedError::new(word.at, kind);
-        let (label, matching) = match word.text.strip_suffix('!') {
-            Some(label) => (label, Matching::Exact),
-            None => (word.text, Matching::AtLeast),
-        };
+        match word.text.strip_suffix('!') {
+            Some(label) => TypedLinkPattern::from_label(label, word.at)
+                .map(Self::Exact),
+            None => TypedLinkPattern::from_label(word.text, word.at)
+                .map(Self::AtLeast),
+        }
+    }
+}
+
+impl<M: Matching, R: LinkRelation> TypedLinkPattern<M, R> {
+    /// The pattern of a label without its `!`, such as `MVp`, which starts
+    /// at the byte `at`.
+    fn from_label(label: &str, at: usize) -> Result<Self, SpannedError> {
+        let error = |kind| SpannedError::new(at, kind);
         let subscript =
             label.trim_start_matches(|c: char| c.is_ascii_uppercase());
         let code = &label[..label.len() - subscript.len()];
@@ -355,7 +366,7 @@ impl<R: LinkRelation> LinkPattern<R> {
         let relation = R::from_code(code).ok_or_else(|| {
             error(ErrorKind::UnknownLink(code.to_owned()))
         })?;
-        Ok(Self::new(relation, subscript, matching))
+        Ok(Self::new(relation, subscript))
     }
 }
 
