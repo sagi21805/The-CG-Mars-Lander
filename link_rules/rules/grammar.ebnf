@@ -55,6 +55,10 @@ digit         = "0" | ... | "9" ;
      use the last one. A concept's `words` and `quantity` take all of them,
      once each, in sentence order. A concept's input word is its
      parameter.
+   - A save must happen, so a name is saved outside every choice and
+     repetition. Only a concept's `words` and `quantity` may be saved
+     inside one, and such a save doesn't make the name surely saved. A
+     rule that wants the last word of `x:a+` writes `x+:a`.
    - A relation's concepts are walked after the rule's path, as if their
      paths were written at its end, each with its own names. A starting
      link gives at most one relation, from the first way through the
@@ -62,6 +66,8 @@ digit         = "0" | ... | "9" ;
      a concept that doesn't match makes the walk backtrack.
    - Errors. An unknown link, concept or relation. A concept named before
      its declaration. Two declarations with one name. A wrong argument
-     count. A name used on a path before it is saved. A concept that may
-     not save `words`, names anything but its parameter, `words` and
-     `quantity`, calls its parameter `words` or `quantity`, or uses `^`. *)
+     count. A name used on a path before it is saved. A name other than a
+     concept's `words` and `quantity` saved inside a choice or a
+     repetition. A concept that may not save `words`, names anything but
+     its parameter, `words` and `quantity`, calls its parameter `words` or
+     `quantity`, or uses `^`. *)

@@ -8,10 +8,10 @@ use link_grammar::LinkRelation;
 use crate::ast::{Argument, Declaration, File, ItemConcept, ItemRule};
 use crate::error::{CompileError, ErrorKind, SpannedError};
 use crate::hir::{
-    ConceptCall, Move, Origin, Path, Quantifier, Rule, Slot, Trip, Walk,
+    ConceptCall, Move, Origin, Path, Rule, Slot, Trip, Walk,
 };
 use crate::parse::ParseStream;
-use crate::scope::{Saved, Scope};
+use crate::scope::Scope;
 use crate::token::Ident;
 
 /// The rules in `source`, in file order, with their concepts inlined.
@@ -220,54 +220,13 @@ impl<'s, R: LinkRelation> Lower<'s> for Move<R, Ident<'s>> {
                 end: *end,
             },
             Self::Save(name) => Move::Save(scope.save(*name)?),
-            Self::Choice(alternatives) => {
-                Move::Choice(Self::lower_choice(alternatives, scope)?)
-            }
+            Self::Choice(alternatives) => Move::Choice(
+                scope.nested(|scope| alternatives.lower(scope))?,
+            ),
             Self::Repeat { path, quantifier } => Move::Repeat {
-                path: path.lower_repeated(*quantifier, scope)?,
+                path: scope.nested(|scope| path.lower(scope))?,
                 quantifier: *quantifier,
             },
         })
-    }
-}
-
-impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
-    /// This path lowered as the body of a repetition. When `quantifier`
-    /// allows no copies, what it saves doesn't count afterwards.
-    fn lower_repeated(
-        &self,
-        quantifier: Quantifier,
-        scope: &mut Scope<'s>,
-    ) -> Result<Path<R, Slot>, SpannedError> {
-        let before = scope.saved.clone();
-        let path = self.lower(scope)?;
-        if quantifier.min == 0 {
-            scope.saved = before;
-        }
-        Ok(path)
-    }
-}
-
-impl<'s, R: LinkRelation> Move<R, Ident<'s>> {
-    /// `alternatives` lowered, each starting from what was saved before
-    /// it. Afterwards, a name counts as saved only when every alternative
-    /// saved it.
-    fn lower_choice(
-        alternatives: &[Path<R, Ident<'s>>],
-        scope: &mut Scope<'s>,
-    ) -> Result<Vec<Path<R, Slot>>, SpannedError> {
-        let before = scope.saved.clone();
-        let mut common: Option<Saved> = None;
-        let mut lowered = Vec::new();
-        for alternative in alternatives {
-            scope.saved = before.clone();
-            lowered.push(alternative.lower(scope)?);
-            match &mut common {
-                Some(common) => common.keep_common(&scope.saved),
-                None => common = Some(scope.saved.clone()),
-            }
-        }
-        scope.saved = common.expect("a choice has an alternative");
-        Ok(lowered)
     }
 }

@@ -1,6 +1,7 @@
 //! The names of the rule or concept being lowered, and what is surely
 //! saved at each point of its walk, so a name can't be used before it is
-//! saved.
+//! saved. A name is surely saved once a save outside every choice and
+//! repetition has run.
 
 use std::collections::BTreeSet;
 
@@ -31,9 +32,11 @@ pub(crate) struct Scope<'s> {
     /// Slot `i` is named `names[i]`. A concept call adds unnamed slots,
     /// which no written name can match.
     names: Vec<&'s str>,
-    /// What every way here has saved. Resolving resets and joins it
-    /// around choices and optional items.
-    pub saved: Saved,
+    /// The slots saved outside every choice and repetition so far. A
+    /// `BTreeSet`, so nothing depends on hash order.
+    saved: BTreeSet<Slot>,
+    /// How many choices and repetitions hold the current move.
+    nesting: u32,
     /// Which names the scope accepts.
     kind: ScopeKind,
 }
@@ -43,7 +46,8 @@ impl<'s> Scope<'s> {
     pub(crate) fn rule() -> Self {
         Self {
             names: Vec::new(),
-            saved: Saved::default(),
+            saved: BTreeSet::new(),
+            nesting: 0,
             kind: ScopeKind::Rule,
         }
     }
@@ -54,7 +58,8 @@ impl<'s> Scope<'s> {
         names[PARAMETER.index()] = parameter;
         Self {
             names,
-            saved: Saved(BTreeSet::from([PARAMETER])),
+            saved: BTreeSet::from([PARAMETER]),
+            nesting: 0,
             kind: ScopeKind::Concept,
         }
     }
@@ -83,18 +88,43 @@ impl<'s> Scope<'s> {
     pub(crate) fn slots(&self) -> u16 { self.names.len() as u16 }
 
     /// Whether a concept is sure to save `words`.
-    pub(crate) fn saves_words(&self) -> bool { self.saved.contains(WORDS) }
+    pub(crate) fn saves_words(&self) -> bool {
+        self.saved.contains(&WORDS)
+    }
 
-    /// The slot that `:name` saves to, which is saved from now on.
+    /// What `lower` lowers, as the inside of a choice or a repetition.
+    pub(crate) fn nested<T>(
+        &mut self,
+        lower: impl FnOnce(&mut Self) -> Result<T, SpannedError>,
+    ) -> Result<T, SpannedError> {
+        self.nesting += 1;
+        let lowered = lower(self);
+        self.nesting -= 1;
+        lowered
+    }
+
+    /// The slot that `:name` saves to. Outside every choice and
+    /// repetition, the name is saved from now on. Inside one, only a
+    /// concept's `words` and `quantity` may be saved.
     pub(crate) fn save(
         &mut self,
         name: Ident<'s>,
     ) -> Result<Slot, SpannedError> {
-        let slot = self
-            .slot_of(name.text)
-            .map_err(|kind| SpannedError::new(name.at, kind))?;
-        self.saved.0.insert(slot);
+        let error = |kind| SpannedError::new(name.at, kind);
+        let slot = self.slot_of(name.text).map_err(error)?;
+        if self.nesting == 0 {
+            self.saved.insert(slot);
+        } else if !self.is_output(slot) {
+            let kind = ErrorKind::NestedSave(name.text.to_owned());
+            return Err(error(kind));
+        }
         Ok(slot)
+    }
+
+    /// Whether `slot` is a concept's `words` or `quantity`, which a
+    /// concept may save anywhere.
+    fn is_output(&self, slot: Slot) -> bool {
+        self.kind == ScopeKind::Concept && matches!(slot, WORDS | QUANTITY)
     }
 
     /// The slot that `@name` or `concept(name)` reads, which every way
@@ -105,7 +135,7 @@ impl<'s> Scope<'s> {
     ) -> Result<Slot, SpannedError> {
         let error = |kind| SpannedError::new(name.at, kind);
         let slot = self.slot_of(name.text).map_err(error)?;
-        self.saved.contains(slot).then_some(slot).ok_or_else(|| {
+        self.saved.contains(&slot).then_some(slot).ok_or_else(|| {
             error(ErrorKind::UnsavedName(name.text.to_owned()))
         })
     }
@@ -146,19 +176,4 @@ enum ScopeKind {
     Rule,
     /// A concept, which names only its parameter, `words` and `quantity`.
     Concept,
-}
-
-/// The slots that every way to one point of a walk has saved. A
-/// `BTreeSet`, so nothing depends on hash order.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Saved(BTreeSet<Slot>);
-
-impl Saved {
-    /// Whether every way here has saved `slot`.
-    fn contains(&self, slot: Slot) -> bool { self.0.contains(&slot) }
-
-    /// Keeps only the slots `other` has saved too, where two ways meet.
-    pub(crate) fn keep_common(&mut self, other: &Self) {
-        self.0.retain(|slot| other.contains(*slot));
-    }
 }
