@@ -8,7 +8,8 @@ use link_grammar::LinkRelation;
 use crate::ast::{Argument, Declaration, File, ItemConcept, ItemRule};
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    ConceptCall, Move, Origin, Path, Rule, Slot, Trip, Walk,
+    Choice, ConceptCall, Move, Origin, Path, Repeat, Rule, Slot, Trip,
+    Walk,
 };
 use crate::scope::{self, SaveName, Scope, ScopeKind};
 use crate::token::Ident;
@@ -195,8 +196,6 @@ impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
     }
 }
 
-/// The paths inside a choice or a repetition lower with the scope seen
-/// from inside one.
 impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
     for Move<R, Ident<'s>>
 {
@@ -206,13 +205,39 @@ impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
         Ok(match self {
             Self::Step(step) => Move::Step(step.clone()),
             Self::Save(name) => Move::Save(scope.save(*name)?),
-            Self::Choice(alternatives) => {
-                Move::Choice(alternatives.lower(&mut scope.nested())?)
-            }
-            Self::Repeat { path, quantifier } => Move::Repeat {
-                path: path.lower(&mut scope.nested())?,
-                quantifier: *quantifier,
-            },
+            Self::Choice(choice) => Move::Choice(choice.lower(scope)?),
+            Self::Repeat(repeat) => Move::Repeat(repeat.lower(scope)?),
+        })
+    }
+}
+
+/// The alternatives lower with the scope seen from inside a choice.
+impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
+    for Choice<R, Ident<'s>>
+{
+    type Lowered = Choice<R, Slot>;
+
+    fn lower(
+        &self,
+        scope: &mut S,
+    ) -> Result<Choice<R, Slot>, SpannedError> {
+        self.0.lower(&mut scope.nested()).map(Choice)
+    }
+}
+
+/// The path lowers with the scope seen from inside a repetition.
+impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
+    for Repeat<R, Ident<'s>>
+{
+    type Lowered = Repeat<R, Slot>;
+
+    fn lower(
+        &self,
+        scope: &mut S,
+    ) -> Result<Repeat<R, Slot>, SpannedError> {
+        Ok(Repeat {
+            path: self.path.lower(&mut scope.nested())?,
+            quantifier: self.quantifier,
         })
     }
 }

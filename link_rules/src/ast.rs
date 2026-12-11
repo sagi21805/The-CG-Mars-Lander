@@ -11,7 +11,8 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    LinkEnd, Move, Origin, Path, Quantifier, Step, Trip, Walk,
+    Choice, LinkEnd, Move, Origin, Path, Quantifier, Repeat, Step, Trip,
+    Walk,
 };
 use crate::link_pattern::{
     LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
@@ -139,7 +140,7 @@ fn trip<'s, R: LinkRelation, O: Parse<'s> + Into<Origin<Ident<'s>>>>(
         path.0.push(Move::Save(input.parse()?));
     }
     if input.eat::<Token![->]>() {
-        path.0.extend(sequence(input)?.0);
+        path.0.extend(sequence(input)?);
     }
     Ok(Trip { origin, path })
 }
@@ -177,20 +178,29 @@ impl<'s> From<SavedOrigin<'s>> for Origin<Ident<'s>> {
     }
 }
 
-/// `sequence { "|" sequence }`
+/// `sequence { "|" sequence }`. One sequence is its own path, as `(a)`
+/// is `a`, so a [`Choice`] always has two or more.
 fn choice<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
 ) -> Result<Path<R, Ident<'s>>, SpannedError> {
-    let alternatives =
-        Punctuated::<_, Token![|]>::parse_with(input, sequence)?;
-    Ok(Path::choice(alternatives.into_iter().collect()))
+    let alternatives: Vec<_> =
+        Punctuated::<_, Token![|]>::parse_with(input, sequence)?
+            .into_iter()
+            .collect();
+    Ok(match <[_; 1]>::try_from(alternatives) {
+        Ok([sequence]) => sequence,
+        Err(alternatives) => {
+            Path(vec![Move::Choice(Choice(alternatives))])
+        }
+    })
 }
 
 /// `item { "->" item }`
 fn sequence<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
 ) -> Result<Path<R, Ident<'s>>, SpannedError> {
-    Punctuated::<_, Token![->]>::parse_with(input, item).map(Path::joined)
+    Punctuated::<_, Token![->]>::parse_with(input, item)
+        .map(|items| items.into_iter().flatten().collect())
 }
 
 /// `atom { postfix }`
@@ -239,7 +249,10 @@ impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
             if input.eat::<Token![:]>() {
                 self.0.push(Move::Save(input.parse()?));
             } else if let Some(quantifier) = input.parse()? {
-                self = self.repeated(quantifier);
+                self = Path(vec![Move::Repeat(Repeat {
+                    path: self,
+                    quantifier,
+                })]);
             } else {
                 return Ok(self);
             }

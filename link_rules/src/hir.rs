@@ -1,8 +1,9 @@
 //! The tree form of a rules file, as `regex-syntax`'s `Hir` is for a
 //! regex. Its types follow the grammar. A walk is trips, a trip is an
-//! origin and a path, and a path is moves. The parser builds walks with
-//! names. In the checked form, which the compiler reads, names are slots
-//! and every concept a relation names is inlined into its rule.
+//! origin and a path, and a path is moves, each a step, a save, a choice
+//! or a repetition. The parser builds walks with names. In the checked
+//! form, which the compiler reads, names are slots and every concept a
+//! relation names is inlined into its rule.
 
 use conceptual_graphs::ConceptualRelation;
 use link_grammar::LinkRelation;
@@ -76,27 +77,16 @@ pub(crate) enum Origin<N> {
 #[derive(Debug)]
 pub(crate) struct Path<R: LinkRelation, N>(pub Vec<Move<R, N>>);
 
-impl<R: LinkRelation, N> Path<R, N> {
-    /// `paths` one after the other.
-    pub(crate) fn joined(paths: impl IntoIterator<Item = Self>) -> Self {
-        Self(paths.into_iter().flat_map(|path| path.0).collect())
-    }
+impl<R: LinkRelation, N> IntoIterator for Path<R, N> {
+    type IntoIter = std::vec::IntoIter<Move<R, N>>;
+    type Item = Move<R, N>;
 
-    /// One of `alternatives`, in priority order, or the alternative
-    /// itself when there is one.
-    pub(crate) fn choice(alternatives: Vec<Self>) -> Self {
-        match <[Self; 1]>::try_from(alternatives) {
-            Ok([alternative]) => alternative,
-            Err(alternatives) => Self(vec![Move::Choice(alternatives)]),
-        }
-    }
+    fn into_iter(self) -> Self::IntoIter { self.0.into_iter() }
+}
 
-    /// This path, repeated as `quantifier` says.
-    pub(crate) fn repeated(self, quantifier: Quantifier) -> Self {
-        Self(vec![Move::Repeat {
-            path: self,
-            quantifier,
-        }])
+impl<R: LinkRelation, N> FromIterator<Move<R, N>> for Path<R, N> {
+    fn from_iter<I: IntoIterator<Item = Move<R, N>>>(moves: I) -> Self {
+        Self(moves.into_iter().collect())
     }
 }
 
@@ -107,15 +97,10 @@ pub(crate) enum Move<R: LinkRelation, N> {
     Step(Step<R>),
     /// Saves the current word to a name.
     Save(N),
-    /// Two or more alternatives, in priority order.
-    Choice(Vec<Path<R, N>>),
-    /// Greedy repetition.
-    Repeat {
-        /// What repeats.
-        path: Path<R, N>,
-        /// How many times.
-        quantifier: Quantifier,
-    },
+    /// Takes one of several paths.
+    Choice(Choice<R, N>),
+    /// Takes a path again and again.
+    Repeat(Repeat<R, N>),
 }
 
 /// Follows a link that matches one of `links` from the current word, and
@@ -128,6 +113,23 @@ pub(crate) struct Step<R: LinkRelation> {
     pub links: Links<R>,
     /// The end of the link to land on.
     pub end: LinkEnd,
+}
+
+/// Two or more alternatives, in priority order.
+///
+/// `([D].L | [A].L)`
+#[derive(Debug)]
+pub(crate) struct Choice<R: LinkRelation, N>(pub Vec<Path<R, N>>);
+
+/// Greedy repetition.
+///
+/// `([NN].L:quantity)*`
+#[derive(Debug)]
+pub(crate) struct Repeat<R: LinkRelation, N> {
+    /// What repeats.
+    pub path: Path<R, N>,
+    /// How many times.
+    pub quantifier: Quantifier,
 }
 
 /// A checked part of a walk whose slots can be replaced, to inline a
@@ -182,13 +184,23 @@ impl<R: LinkRelation> Rename for Move<R, Slot> {
         match self {
             Self::Step(step) => Self::Step(step.clone()),
             Self::Save(slot) => Self::Save(rename(*slot)),
-            Self::Choice(alternatives) => {
-                Self::Choice(alternatives.renamed(rename))
-            }
-            Self::Repeat { path, quantifier } => Self::Repeat {
-                path: path.renamed(rename),
-                quantifier: *quantifier,
-            },
+            Self::Choice(choice) => Self::Choice(choice.renamed(rename)),
+            Self::Repeat(repeat) => Self::Repeat(repeat.renamed(rename)),
+        }
+    }
+}
+
+impl<R: LinkRelation> Rename for Choice<R, Slot> {
+    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
+        Self(self.0.renamed(rename))
+    }
+}
+
+impl<R: LinkRelation> Rename for Repeat<R, Slot> {
+    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
+        Self {
+            path: self.path.renamed(rename),
+            quantifier: self.quantifier,
         }
     }
 }

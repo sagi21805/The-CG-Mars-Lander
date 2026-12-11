@@ -11,8 +11,8 @@ use link_grammar::LinkRelation;
 use crate::ast::File;
 use crate::error::CompileError;
 use crate::hir::{
-    ConceptCall, ConceptSlots, Move, Origin, Path, Quantifier, Rule, Slot,
-    Step, Trip, Walk,
+    Choice, ConceptCall, ConceptSlots, Move, Origin, Path, Quantifier,
+    Repeat, Rule, Slot, Step, Trip, Walk,
 };
 use crate::link_pattern::Links;
 use crate::lower::Lowering;
@@ -82,7 +82,7 @@ impl<R: LinkRelation> Program<R> {
     /// over the rest when it is done.
     ///
     /// `a | b -> split L1, L2 ; L1: a ; jmp L3 ; L2: b ; L3:`
-    fn choice(&mut self, alternatives: &[Path<R, Slot>]) {
+    fn choice(&mut self, Choice(alternatives): &Choice<R, Slot>) {
         let split = self.push(Instruction::Split(Vec::new()));
         let mut starts = Vec::new();
         let mut exits = Vec::new();
@@ -101,15 +101,12 @@ impl<R: LinkRelation> Program<R> {
         }
     }
 
-    /// `min` copies of `path`, then a star or `max - min` optional
+    /// `min` copies of the path, then a star or `max - min` optional
     /// copies.
     ///
     /// `x{2,3} -> x ; x ; split L1, L2 ; L1: x ; L2:`
-    fn repeat(
-        &mut self,
-        path: &Path<R, Slot>,
-        Quantifier { min, max }: Quantifier,
-    ) {
+    fn repeat(&mut self, Repeat { path, quantifier }: &Repeat<R, Slot>) {
+        let Quantifier { min, max } = *quantifier;
         (0..min).for_each(|_| path.compile(self));
         match max {
             None => self.star(path),
@@ -217,10 +214,8 @@ impl<R: LinkRelation> Compile<R> for Move<R, Slot> {
             Self::Save(slot) => {
                 program.push(Instruction::Save(*slot));
             }
-            Self::Choice(alternatives) => program.choice(alternatives),
-            Self::Repeat { path, quantifier } => {
-                program.repeat(path, *quantifier);
-            }
+            Self::Choice(choice) => program.choice(choice),
+            Self::Repeat(repeat) => program.repeat(repeat),
         }
     }
 }
