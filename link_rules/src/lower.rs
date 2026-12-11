@@ -88,17 +88,13 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         self.declare(item.name)?;
         let mut scope = Scope::rule();
         let walk = item.walk.lower(&mut scope)?;
-        let arguments = item
+        let relation = item
             .relation
-            .arguments
-            .into_iter()
-            .map(|argument| self.argument(argument, &mut scope))
-            .collect::<Result<_, _>>()?;
+            .try_map(|argument| self.argument(argument, &mut scope))?;
         Ok(Rule {
             anchor: item.anchor.0,
             walk,
-            relation: item.relation.kind,
-            arguments,
+            relation,
             slots: scope.slots(),
         })
     }

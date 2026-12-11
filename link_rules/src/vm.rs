@@ -10,7 +10,7 @@ use link_grammar::{Language, Link, LinkRelation, Linkage, Word};
 
 use crate::hir::{ConceptSlots, LinkEnd, Origin, Slot};
 use crate::link_pattern::LinkPattern;
-use crate::nfa::{Instruction, InstructionId, Output, Program, RuleEntry};
+use crate::nfa::{Instruction, InstructionId, Program, RuleEntry};
 
 impl<R: LinkRelation> Program<R> {
     /// The relations the rules find in `linkage`, grouped by rule in file
@@ -97,20 +97,7 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
             captures: Captures::new(rule.slots),
         };
         let captures = Walk::new(self, link).run(start)?;
-        Some(self.relation(&rule.output, &captures))
-    }
-
-    /// The relation that `output` builds from a matched walk's captures.
-    fn relation(
-        &self,
-        output: &Output,
-        captures: &Captures,
-    ) -> FoundRelation<'l, L> {
-        let concepts = output
-            .arguments
-            .iter()
-            .map(|slots| self.concept(*slots, captures));
-        output.kind.join(concepts)
+        Some(rule.output.map(|slots| self.concept(slots, &captures)))
     }
 
     /// The concept whose inlined walk saved its words to `slots`.

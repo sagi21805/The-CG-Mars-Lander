@@ -4,7 +4,7 @@
 //! names. In the checked form, which the compiler reads, names are slots
 //! and every concept a relation names is inlined into its rule.
 
-use conceptual_graphs::RelationKind;
+use conceptual_graphs::ConceptualRelation;
 use link_grammar::LinkRelation;
 
 use crate::link_pattern::LinkPattern;
@@ -16,10 +16,9 @@ pub(crate) struct Rule<R: LinkRelation> {
     pub anchor: Vec<LinkPattern<R>>,
     /// The written walk.
     pub walk: Walk<R, Slot>,
-    /// Which relation.
-    pub relation: RelationKind,
-    /// The concept of each field in order, walked after `walk`.
-    pub arguments: Vec<ConceptCall<R>>,
+    /// The relation, with the concept of each field, walked after `walk`
+    /// in field order.
+    pub relation: ConceptualRelation<ConceptCall<R>>,
     /// How many slots the rule uses, its concepts' included, to size its
     /// captures.
     pub slots: u16,

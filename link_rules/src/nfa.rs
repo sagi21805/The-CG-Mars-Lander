@@ -5,7 +5,7 @@
 //! a `Jmp` or an end. Each node of the checked HIR emits its own
 //! instructions through [`Compile`], by compiling the nodes below it.
 
-use conceptual_graphs::RelationKind;
+use conceptual_graphs::ConceptualRelation;
 use link_grammar::LinkRelation;
 
 use crate::ast::File;
@@ -167,18 +167,16 @@ impl<R: LinkRelation> Compile<R> for Rule<R> {
     fn compile(&self, program: &mut Program<R>) {
         let start = program.next_id();
         self.walk.compile(program);
-        self.arguments.compile(program);
+        self.relation
+            .arguments()
+            .into_iter()
+            .for_each(|call| call.compile(program));
         program.push(Instruction::Match);
-        let arguments =
-            self.arguments.iter().map(|argument| argument.slots);
         program.rules.push(RuleEntry {
             anchor: self.anchor.clone(),
             start,
             slots: self.slots,
-            output: Output {
-                kind: self.relation,
-                arguments: arguments.collect(),
-            },
+            output: self.relation.as_ref().map(|call| call.slots),
         });
     }
 }
@@ -230,15 +228,6 @@ impl<R: LinkRelation> Compile<R> for Move<R, Slot> {
     }
 }
 
-/// The relation a rule builds once its walk matches.
-#[derive(Debug)]
-pub(crate) struct Output {
-    /// Which relation.
-    pub kind: RelationKind,
-    /// For each field in order, where its concept's words are.
-    pub arguments: Vec<ConceptSlots>,
-}
-
 /// What the matcher needs to try one rule.
 #[derive(Debug)]
 pub(crate) struct RuleEntry<R: LinkRelation> {
@@ -248,8 +237,9 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
     pub start: InstructionId,
     /// How many names the rule saves, to size the captures.
     pub slots: u16,
-    /// What the rule builds once its walk matches.
-    pub output: Output,
+    /// The relation the rule builds once its walk matches, with where
+    /// each field's concept left its words.
+    pub output: ConceptualRelation<ConceptSlots>,
 }
 
 /// One instruction of the program.

@@ -6,7 +6,7 @@
 //! Parsing checks what one node can tell alone. [`lower`](crate::lower)
 //! checks the rest.
 
-use conceptual_graphs::RelationKind;
+use conceptual_graphs::{ConceptualRelation, RelationKind};
 use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
@@ -91,8 +91,8 @@ pub(crate) struct ItemRule<'s, R: LinkRelation> {
     pub anchor: Links<R>,
     /// The written walk.
     pub walk: Walk<R, Ident<'s>>,
-    /// What a successful walk builds.
-    pub relation: RelationCall<'s>,
+    /// What a successful walk builds, with the concept of each field.
+    pub relation: ConceptualRelation<Argument<'s>>,
 }
 
 /// A rule, if its name comes next.
@@ -370,15 +370,9 @@ impl<M: Matching, R: LinkRelation> TypedLinkPattern<M, R> {
     }
 }
 
-/// `relation_name "(" argument { "," argument } ")"`
-pub(crate) struct RelationCall<'s> {
-    /// Which relation.
-    pub kind: RelationKind,
-    /// One concept for each of its fields, in order.
-    pub arguments: Punctuated<Argument<'s>, Token![,]>,
-}
-
-impl<'s> Parse<'s> for RelationCall<'s> {
+/// `relation_name "(" argument { "," argument } ")"`, with one argument
+/// for each of the relation's fields.
+impl<'s> Parse<'s> for ConceptualRelation<Argument<'s>> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         let name: UpperWord = input.read().ok_or_else(|| {
             input.error(ErrorKind::Expected("a relation name"))
@@ -402,7 +396,7 @@ impl<'s> Parse<'s> for RelationCall<'s> {
                 },
             ));
         }
-        Ok(Self { kind, arguments })
+        Ok(kind.join(arguments))
     }
 }
 
