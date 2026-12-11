@@ -2,7 +2,8 @@
 //! written as instructions for a backtracking VM, the way Russ Cox's
 //! "Regular Expression Matching: the Virtual Machine Approach" writes one.
 //! An instruction runs, then the next one does, unless it is a `Split`,
-//! a `Jmp` or an end.
+//! a `Jmp` or an end. Each node of the checked HIR emits its own
+//! instructions through [`Compile`], by compiling the nodes below it.
 
 use conceptual_graphs::RelationKind;
 use link_grammar::LinkRelation;
@@ -10,8 +11,8 @@ use link_grammar::LinkRelation;
 use crate::ast::File;
 use crate::error::CompileError;
 use crate::hir::{
-    ConceptSlots, LinkEnd, Move, Origin, Path, Quantifier, Rule, Slot,
-    Walk,
+    ConceptCall, ConceptSlots, LinkEnd, Move, Origin, Path, Quantifier,
+    Rule, Slot, Trip, Walk,
 };
 use crate::link_pattern::LinkPattern;
 use crate::lower::Lowering;
@@ -45,10 +46,7 @@ impl<R: LinkRelation> Program<R> {
             instructions: Vec::new(),
             rules: Vec::new(),
         };
-        for rule in rules {
-            let entry = program.rule(rule);
-            program.rules.push(entry);
-        }
+        rules.compile(&mut program);
         // An optimisation pass would go here, as `program.optimise()`.
         Ok(program)
     }
@@ -80,65 +78,6 @@ impl<R: LinkRelation> Program<R> {
         self.instructions[id.index()] = instruction;
     }
 
-    /// `rule`'s walk, then each concept's walk, then `Match`.
-    ///
-    /// `path ; concept1 ; concept2 ; match`
-    fn rule(&mut self, rule: Rule<R>) -> RuleEntry<R> {
-        let start = self.next_id();
-        self.walk(&rule.walk);
-        for argument in &rule.arguments {
-            self.walk(&argument.walk);
-        }
-        self.push(Instruction::Match);
-        let arguments =
-            rule.arguments.iter().map(|argument| argument.slots);
-        RuleEntry {
-            anchor: rule.anchor,
-            start,
-            slots: rule.slots,
-            output: Output {
-                kind: rule.relation,
-                arguments: arguments.collect(),
-            },
-        }
-    }
-
-    /// Emits each trip of `walk` as its origin, then its path.
-    fn walk(&mut self, walk: &Walk<R, Slot>) {
-        for trip in &walk.trips {
-            self.push(Instruction::Origin(trip.origin));
-            self.path(&trip.path);
-        }
-    }
-
-    /// Emits the moves of `path` in order.
-    fn path(&mut self, path: &Path<R, Slot>) {
-        for part in &path.0 {
-            match part {
-                Move::Step { link, end } => {
-                    self.push(Instruction::Step {
-                        link: *link,
-                        end: *end,
-                    });
-                }
-                Move::Save(slot) => {
-                    self.push(Instruction::Save(*slot));
-                }
-                Move::Choice(alternatives) => self.choice(alternatives),
-                Move::Repeat {
-                    path,
-                    quantifier: Quantifier { min, max },
-                } => {
-                    (0..*min).for_each(|_| self.path(path));
-                    match max {
-                        None => self.star(path),
-                        Some(max) => self.optional(path, max - min),
-                    }
-                }
-            }
-        }
-    }
-
     /// The alternatives in priority order. Each one but the last jumps
     /// over the rest when it is done.
     ///
@@ -153,7 +92,7 @@ impl<R: LinkRelation> Program<R> {
                 exits.push(self.push(Instruction::Jmp(split)));
             }
             starts.push(self.next_id());
-            self.path(alternative);
+            alternative.compile(self);
         }
         let end = self.next_id();
         self.patch(split, Instruction::Split(starts));
@@ -162,12 +101,28 @@ impl<R: LinkRelation> Program<R> {
         }
     }
 
+    /// `min` copies of `path`, then a star or `max - min` optional
+    /// copies.
+    ///
+    /// `x{2,3} -> x ; x ; split L1, L2 ; L1: x ; L2:`
+    fn repeat(
+        &mut self,
+        path: &Path<R, Slot>,
+        Quantifier { min, max }: Quantifier,
+    ) {
+        (0..min).for_each(|_| path.compile(self));
+        match max {
+            None => self.star(path),
+            Some(max) => self.optional(path, max - min),
+        }
+    }
+
     /// `x*`, greedy, so the body comes first.
     ///
     /// `x* -> L1: split L2, L3 ; L2: x ; jmp L1 ; L3:`
     fn star(&mut self, path: &Path<R, Slot>) {
         let split = self.push(Instruction::Split(Vec::new()));
-        self.path(path);
+        path.compile(self);
         self.push(Instruction::Jmp(split));
         let end = self.next_id();
         self.patch(split, Instruction::Split(vec![split.next(), end]));
@@ -181,13 +136,96 @@ impl<R: LinkRelation> Program<R> {
         let splits: Vec<_> = (0..count)
             .map(|_| {
                 let split = self.push(Instruction::Split(Vec::new()));
-                self.path(path);
+                path.compile(self);
                 split
             })
             .collect();
         let end = self.next_id();
         for split in splits {
             self.patch(split, Instruction::Split(vec![split.next(), end]));
+        }
+    }
+}
+
+/// A checked part of a rule, emitted as instructions at the end of a
+/// program.
+///
+/// `[O] ; @x -> step O.R ; save 0`
+pub(crate) trait Compile<R: LinkRelation> {
+    /// Adds this part's instructions after the ones already there.
+    fn compile(&self, program: &mut Program<R>);
+}
+
+impl<R: LinkRelation, T: Compile<R>> Compile<R> for [T] {
+    fn compile(&self, program: &mut Program<R>) {
+        self.iter().for_each(|part| part.compile(program));
+    }
+}
+
+/// `walk ; concept1 ; concept2 ; match`, then the rule's entry.
+impl<R: LinkRelation> Compile<R> for Rule<R> {
+    fn compile(&self, program: &mut Program<R>) {
+        let start = program.next_id();
+        self.walk.compile(program);
+        self.arguments.compile(program);
+        program.push(Instruction::Match);
+        let arguments =
+            self.arguments.iter().map(|argument| argument.slots);
+        program.rules.push(RuleEntry {
+            anchor: self.anchor.clone(),
+            start,
+            slots: self.slots,
+            output: Output {
+                kind: self.relation,
+                arguments: arguments.collect(),
+            },
+        });
+    }
+}
+
+/// The concept's walk. The rule's `Output` reads its slots.
+impl<R: LinkRelation> Compile<R> for ConceptCall<R> {
+    fn compile(&self, program: &mut Program<R>) {
+        self.walk.compile(program);
+    }
+}
+
+impl<R: LinkRelation> Compile<R> for Walk<R, Slot> {
+    fn compile(&self, program: &mut Program<R>) {
+        self.trips.compile(program);
+    }
+}
+
+/// The origin, then the path.
+impl<R: LinkRelation> Compile<R> for Trip<R, Slot> {
+    fn compile(&self, program: &mut Program<R>) {
+        program.push(Instruction::Origin(self.origin));
+        self.path.compile(program);
+    }
+}
+
+impl<R: LinkRelation> Compile<R> for Path<R, Slot> {
+    fn compile(&self, program: &mut Program<R>) {
+        self.0.compile(program);
+    }
+}
+
+impl<R: LinkRelation> Compile<R> for Move<R, Slot> {
+    fn compile(&self, program: &mut Program<R>) {
+        match self {
+            Self::Step { link, end } => {
+                program.push(Instruction::Step {
+                    link: *link,
+                    end: *end,
+                });
+            }
+            Self::Save(slot) => {
+                program.push(Instruction::Save(*slot));
+            }
+            Self::Choice(alternatives) => program.choice(alternatives),
+            Self::Repeat { path, quantifier } => {
+                program.repeat(path, *quantifier);
+            }
         }
     }
 }
