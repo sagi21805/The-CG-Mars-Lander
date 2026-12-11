@@ -51,19 +51,24 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
     /// that `word` is the left end.
     fn reached(
         &self,
-        word: usize,
+        word: WordIndex,
         step: &Step<L::Relation>,
-    ) -> impl Iterator<Item = usize> {
+    ) -> impl Iterator<Item = WordIndex> {
+        let from = step.end.opposite();
         step.links.0.iter().flat_map(move |pattern| {
-            self.links.iter().filter_map(move |link| {
-                let (from, to) = match step.end {
-                    LinkEnd::Right => (link.left, link.right),
-                    LinkEnd::Left => (link.right, link.left),
-                };
-                (from == word && pattern.matches(link.label()))
-                    .then_some(to)
-            })
+            self.links
+                .iter()
+                .filter(move |link| {
+                    from.word(link) == word
+                        && pattern.matches(link.label())
+                })
+                .map(move |link| step.end.word(link))
         })
+    }
+
+    /// The word at `index`.
+    fn word(&self, WordIndex(index): WordIndex) -> Word<'l, L> {
+        self.words[index]
     }
 
     /// Every rule tried from every link its anchor accepts.
@@ -90,7 +95,7 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
         // the first word is a placeholder.
         let start = Position {
             pc: rule.start,
-            word: link.left,
+            word: LinkEnd::Left.word(&link),
             captures: Captures::new(rule.slots),
         };
         let captures = Walk::new(self, link).run(start)?;
@@ -118,10 +123,7 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
         captures: &Captures,
         slot: Slot,
     ) -> Vec<Word<'l, L>> {
-        captures
-            .words(slot)
-            .map(|index| self.words[index])
-            .collect()
+        captures.words(slot).map(|index| self.word(index)).collect()
     }
 }
 
@@ -174,10 +176,9 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         &self,
         origin: Origin<Slot>,
         captures: &Captures,
-    ) -> usize {
+    ) -> WordIndex {
         match origin {
-            Origin::Anchor(LinkEnd::Left) => self.anchor.left,
-            Origin::Anchor(LinkEnd::Right) => self.anchor.right,
+            Origin::Anchor(end) => end.word(&self.anchor),
             Origin::Saved(slot) => captures
                 .last(slot)
                 .expect("lowering checked that the name is saved"),
@@ -226,8 +227,8 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
 struct Position {
     /// The next instruction to run.
     pc: InstructionId,
-    /// The current word's index in the linkage.
-    word: usize,
+    /// The current word.
+    word: WordIndex,
     /// What this path has saved.
     captures: Captures,
 }
@@ -246,19 +247,19 @@ impl Captures {
     }
 
     /// Saves `word` to `slot`.
-    fn save(&mut self, slot: Slot, word: usize) {
+    fn save(&mut self, slot: Slot, word: WordIndex) {
         let capture = &mut self.0[slot.index()];
         capture.words.insert(word);
         capture.last = Some(word);
     }
 
     /// The latest word saved to `slot`, for `@name`.
-    fn last(&self, slot: Slot) -> Option<usize> {
+    fn last(&self, slot: Slot) -> Option<WordIndex> {
         self.0[slot.index()].last
     }
 
     /// Every word saved to `slot`, once each, in sentence order.
-    fn words(&self, slot: Slot) -> impl Iterator<Item = usize> {
+    fn words(&self, slot: Slot) -> impl Iterator<Item = WordIndex> {
         self.0[slot.index()].words.iter().copied()
     }
 }
@@ -269,7 +270,29 @@ impl Captures {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Capture {
     /// Every word saved to the name, in sentence order.
-    words: BTreeSet<usize>,
+    words: BTreeSet<WordIndex>,
     /// The latest word saved.
-    last: Option<usize>,
+    last: Option<WordIndex>,
+}
+
+/// A word's position in the linkage, as a link names its ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct WordIndex(usize);
+
+impl LinkEnd {
+    /// The other end.
+    fn opposite(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+
+    /// The word at this end of `link`.
+    fn word<L: Language>(self, link: &Link<'_, L>) -> WordIndex {
+        match self {
+            Self::Left => WordIndex(link.left),
+            Self::Right => WordIndex(link.right),
+        }
+    }
 }
