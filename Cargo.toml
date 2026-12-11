@@ -7,6 +7,7 @@ edition = "2024"
 conceptual_graphs.workspace = true
 link-grammar.workspace = true
 link_rules.workspace = true
+rayon = "1.12.0"
 
 [workspace]
 members = ["conceptual_graphs", "link_rules"]
@@ -18,3 +19,4 @@ conceptual_graphs = { path = "conceptual_graphs" }
 extend = "1"
 link-grammar = { path = "link-grammar-rust-bindings/link-grammar" }
 link_rules = { path = "link_rules" }
+thiserror = "2"

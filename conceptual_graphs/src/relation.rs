@@ -32,6 +32,9 @@ relation_enum! {
         /// Fox".
         ObjectOfObject { object: C, object_of_object: C },
     }
+    /// Which relation, without its concepts, as a rule names it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    kind RelationKind
 }
 
 impl<C: Copy> ConceptualRelation<C> {
