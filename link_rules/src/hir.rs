@@ -2,7 +2,8 @@
 //! regex. Its types follow the grammar. A walk is trips, a trip is an
 //! origin and a path, and a path is moves, each a step, a save, a choice
 //! or a repetition. The parser builds walks with names. In the checked
-//! form, which the compiler reads, names are slots and every concept a
+//! form, which the compiler reads, a concept's names are
+//! [`ConceptName`]s, a rule's names are slots, and every concept a
 //! relation names is inlined into its rule.
 
 use conceptual_graphs::ConceptualRelation;
@@ -132,73 +133,143 @@ pub(crate) struct Repeat<R: LinkRelation, N> {
     pub quantifier: Quantifier,
 }
 
-/// A checked part of a walk whose slots can be replaced, to inline a
-/// concept.
+/// A name in a concept's walk. A call replaces each with a slot of the
+/// rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ConceptName {
+    /// The caller's word, named by the concept's parameter.
+    Parameter,
+    /// `words`, the words that name the concept.
+    Words,
+    /// `quantity`, the words that count it.
+    Quantity,
+}
+
+impl ConceptName {
+    /// The name a concept saves to, `words` or `quantity`, if `name` is
+    /// one.
+    pub(crate) fn output(name: &str) -> Option<Self> {
+        match name {
+            "words" => Some(Self::Words),
+            "quantity" => Some(Self::Quantity),
+            _ => None,
+        }
+    }
+}
+
+/// A checked part of a concept's walk, put on a rule's slots to inline
+/// the concept.
 ///
 /// `@head:words` with head -> 3, words -> 4 gives `@3:4`
 pub(crate) trait Rename {
-    /// The same part with every slot replaced by `rename`'s.
-    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self;
+    /// The same part on the rule's slots.
+    type Renamed;
+
+    /// The same part with every name replaced by `rename`'s slot.
+    fn renamed(
+        &self,
+        rename: &impl Fn(ConceptName) -> Slot,
+    ) -> Self::Renamed;
 }
 
-impl<T: Rename> Rename for Vec<T> {
-    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
+impl<T: Rename> Rename for [T] {
+    type Renamed = Vec<T::Renamed>;
+
+    fn renamed(
+        &self,
+        rename: &impl Fn(ConceptName) -> Slot,
+    ) -> Vec<T::Renamed> {
         self.iter().map(|part| part.renamed(rename)).collect()
     }
 }
 
-impl<R: LinkRelation> Rename for Walk<R, Slot> {
-    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
-        Self {
+impl<R: LinkRelation> Rename for Walk<R, ConceptName> {
+    type Renamed = Walk<R, Slot>;
+
+    fn renamed(
+        &self,
+        rename: &impl Fn(ConceptName) -> Slot,
+    ) -> Walk<R, Slot> {
+        Walk {
             trips: self.trips.renamed(rename),
         }
     }
 }
 
-impl<R: LinkRelation> Rename for Trip<R, Slot> {
-    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
-        Self {
+impl<R: LinkRelation> Rename for Trip<R, ConceptName> {
+    type Renamed = Trip<R, Slot>;
+
+    fn renamed(
+        &self,
+        rename: &impl Fn(ConceptName) -> Slot,
+    ) -> Trip<R, Slot> {
+        Trip {
             origin: self.origin.renamed(rename),
             path: self.path.renamed(rename),
         }
     }
 }
 
-impl Rename for Origin<Slot> {
-    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
+impl Rename for Origin<ConceptName> {
+    type Renamed = Origin<Slot>;
+
+    fn renamed(
+        &self,
+        rename: &impl Fn(ConceptName) -> Slot,
+    ) -> Origin<Slot> {
         match *self {
-            Self::Anchor(end) => Self::Anchor(end),
-            Self::Saved(slot) => Self::Saved(rename(slot)),
+            Self::Anchor(end) => Origin::Anchor(end),
+            Self::Saved(name) => Origin::Saved(rename(name)),
         }
     }
 }
 
-impl<R: LinkRelation> Rename for Path<R, Slot> {
-    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
-        Self(self.0.renamed(rename))
+impl<R: LinkRelation> Rename for Path<R, ConceptName> {
+    type Renamed = Path<R, Slot>;
+
+    fn renamed(
+        &self,
+        rename: &impl Fn(ConceptName) -> Slot,
+    ) -> Path<R, Slot> {
+        Path(self.0.renamed(rename))
     }
 }
 
-impl<R: LinkRelation> Rename for Move<R, Slot> {
-    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
+impl<R: LinkRelation> Rename for Move<R, ConceptName> {
+    type Renamed = Move<R, Slot>;
+
+    fn renamed(
+        &self,
+        rename: &impl Fn(ConceptName) -> Slot,
+    ) -> Move<R, Slot> {
         match self {
-            Self::Step(step) => Self::Step(step.clone()),
-            Self::Save(slot) => Self::Save(rename(*slot)),
-            Self::Choice(choice) => Self::Choice(choice.renamed(rename)),
-            Self::Repeat(repeat) => Self::Repeat(repeat.renamed(rename)),
+            Self::Step(step) => Move::Step(step.clone()),
+            Self::Save(name) => Move::Save(rename(*name)),
+            Self::Choice(choice) => Move::Choice(choice.renamed(rename)),
+            Self::Repeat(repeat) => Move::Repeat(repeat.renamed(rename)),
         }
     }
 }
 
-impl<R: LinkRelation> Rename for Choice<R, Slot> {
-    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
-        Self(self.0.renamed(rename))
+impl<R: LinkRelation> Rename for Choice<R, ConceptName> {
+    type Renamed = Choice<R, Slot>;
+
+    fn renamed(
+        &self,
+        rename: &impl Fn(ConceptName) -> Slot,
+    ) -> Choice<R, Slot> {
+        Choice(self.0.renamed(rename))
     }
 }
 
-impl<R: LinkRelation> Rename for Repeat<R, Slot> {
-    fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
-        Self {
+impl<R: LinkRelation> Rename for Repeat<R, ConceptName> {
+    type Renamed = Repeat<R, Slot>;
+
+    fn renamed(
+        &self,
+        rename: &impl Fn(ConceptName) -> Slot,
+    ) -> Repeat<R, Slot> {
+        Repeat {
             path: self.path.renamed(rename),
             quantifier: self.quantifier,
         }

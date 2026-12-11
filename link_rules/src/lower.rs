@@ -8,10 +8,10 @@ use link_grammar::LinkRelation;
 use crate::ast::{Argument, Declaration, File, ItemConcept, ItemRule};
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    Choice, ConceptCall, Move, Origin, Path, Repeat, Rule, Slot, Trip,
-    Walk,
+    Choice, ConceptCall, ConceptName, Move, Origin, Path, Repeat, Rule,
+    Trip, Walk,
 };
-use crate::scope::{self, SaveName, Scope, ScopeKind};
+use crate::scope::{ConceptScope, ReadName, RuleScope, SaveName, Scope};
 use crate::token::Ident;
 
 /// What the declarations lowered so far have introduced.
@@ -20,7 +20,7 @@ pub(crate) struct Lowering<'s, R: LinkRelation> {
     declared: BTreeSet<&'s str>,
     /// The walk of each concept, for the rules below to call. A
     /// `BTreeMap`, so nothing depends on hash order.
-    concepts: BTreeMap<&'s str, Walk<R, Slot>>,
+    concepts: BTreeMap<&'s str, Walk<R, ConceptName>>,
 }
 
 impl<'s, R: LinkRelation> Lowering<'s, R> {
@@ -62,14 +62,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         item: ItemConcept<'s, R>,
     ) -> Result<(), SpannedError> {
         self.declare(item.name)?;
-        // `concept:noun(words)` would make the input and the output one
-        // name.
-        let parameter = item.parameter;
-        if matches!(parameter.text, "words" | "quantity") {
-            let kind = ErrorKind::DuplicateName(parameter.text.to_owned());
-            return Err(SpannedError::new(parameter.at, kind));
-        }
-        let mut scope = Scope::concept(parameter.text);
+        let mut scope = ConceptScope::new(item.parameter)?;
         let body = item.body.lower(&mut scope)?;
         if !scope.saves_words() {
             let name = item.name.text.to_owned();
@@ -87,7 +80,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         item: ItemRule<'s, R>,
     ) -> Result<Rule<R>, SpannedError> {
         self.declare(item.name)?;
-        let mut scope = Scope::rule();
+        let mut scope = RuleScope::new();
         let walk = item.walk.lower(&mut scope)?;
         let relation = item
             .relation
@@ -104,20 +97,21 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
     fn argument(
         &self,
         argument: Argument<'s>,
-        scope: &mut Scope<'s, scope::Rule>,
+        scope: &mut RuleScope<'s>,
     ) -> Result<ConceptCall<R>, SpannedError> {
         let concept = argument.concept;
         let Some(body) = self.concepts.get(concept.text) else {
             let kind = ErrorKind::UnknownConcept(concept.text.to_owned());
             return Err(SpannedError::new(concept.at, kind));
         };
-        let word = scope.saved_slot(argument.word)?;
+        let word = scope.saved_name(argument.word)?;
         Ok(scope.concept_call(body, word))
     }
 }
 
-/// A part of a walk that names saved words, lowered into one that numbers
-/// them as slots in the scope `S`. The tree keeps its shape.
+/// A part of a walk that names saved words, lowered into one that refers
+/// to them as the scope `S` does, by slot in a rule and by
+/// [`ConceptName`] in a concept. The tree keeps its shape.
 ///
 /// `@head:words` -> `@0:1`
 pub(crate) trait Lower<S> {
@@ -142,28 +136,24 @@ impl<S, T: Lower<S>> Lower<S> for [T] {
 
 /// A walk's trips start at origins, which read names, so it lowers with a
 /// whole scope.
-impl<'s, K: ScopeKind<'s>, R: LinkRelation> Lower<Scope<'s, K>>
-    for Walk<R, Ident<'s>>
-{
-    type Lowered = Walk<R, Slot>;
+impl<'s, S: Scope<'s>, R: LinkRelation> Lower<S> for Walk<R, Ident<'s>> {
+    type Lowered = Walk<R, S::Name>;
 
     fn lower(
         &self,
-        scope: &mut Scope<'s, K>,
-    ) -> Result<Walk<R, Slot>, SpannedError> {
+        scope: &mut S,
+    ) -> Result<Walk<R, S::Name>, SpannedError> {
         self.trips.lower(scope).map(|trips| Walk { trips })
     }
 }
 
-impl<'s, K: ScopeKind<'s>, R: LinkRelation> Lower<Scope<'s, K>>
-    for Trip<R, Ident<'s>>
-{
-    type Lowered = Trip<R, Slot>;
+impl<'s, S: Scope<'s>, R: LinkRelation> Lower<S> for Trip<R, Ident<'s>> {
+    type Lowered = Trip<R, S::Name>;
 
     fn lower(
         &self,
-        scope: &mut Scope<'s, K>,
-    ) -> Result<Trip<R, Slot>, SpannedError> {
+        scope: &mut S,
+    ) -> Result<Trip<R, S::Name>, SpannedError> {
         Ok(Trip {
             origin: self.origin.lower(scope)?,
             path: self.path.lower(scope)?,
@@ -171,16 +161,16 @@ impl<'s, K: ScopeKind<'s>, R: LinkRelation> Lower<Scope<'s, K>>
     }
 }
 
-impl<'s, K: ScopeKind<'s>> Lower<Scope<'s, K>> for Origin<Ident<'s>> {
-    type Lowered = Origin<Slot>;
+impl<'s, S: Scope<'s>> Lower<S> for Origin<Ident<'s>> {
+    type Lowered = Origin<S::Name>;
 
     fn lower(
         &self,
-        scope: &mut Scope<'s, K>,
-    ) -> Result<Origin<Slot>, SpannedError> {
+        scope: &mut S,
+    ) -> Result<Origin<S::Name>, SpannedError> {
         match *self {
             Self::Anchor(end) => Ok(Origin::Anchor(end)),
-            Self::Saved(name) => scope.saved_slot(name).map(Origin::Saved),
+            Self::Saved(name) => scope.saved_name(name).map(Origin::Saved),
         }
     }
 }
@@ -189,9 +179,12 @@ impl<'s, K: ScopeKind<'s>> Lower<Scope<'s, K>> for Origin<Ident<'s>> {
 impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
     for Path<R, Ident<'s>>
 {
-    type Lowered = Path<R, Slot>;
+    type Lowered = Path<R, S::Name>;
 
-    fn lower(&self, scope: &mut S) -> Result<Path<R, Slot>, SpannedError> {
+    fn lower(
+        &self,
+        scope: &mut S,
+    ) -> Result<Path<R, S::Name>, SpannedError> {
         self.0.lower(scope).map(Path)
     }
 }
@@ -199,9 +192,12 @@ impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
 impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
     for Move<R, Ident<'s>>
 {
-    type Lowered = Move<R, Slot>;
+    type Lowered = Move<R, S::Name>;
 
-    fn lower(&self, scope: &mut S) -> Result<Move<R, Slot>, SpannedError> {
+    fn lower(
+        &self,
+        scope: &mut S,
+    ) -> Result<Move<R, S::Name>, SpannedError> {
         Ok(match self {
             Self::Step(step) => Move::Step(step.clone()),
             Self::Save(name) => Move::Save(scope.save(*name)?),
@@ -215,12 +211,12 @@ impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
 impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
     for Choice<R, Ident<'s>>
 {
-    type Lowered = Choice<R, Slot>;
+    type Lowered = Choice<R, S::Name>;
 
     fn lower(
         &self,
         scope: &mut S,
-    ) -> Result<Choice<R, Slot>, SpannedError> {
+    ) -> Result<Choice<R, S::Name>, SpannedError> {
         self.0.lower(&mut scope.nested()).map(Choice)
     }
 }
@@ -229,12 +225,12 @@ impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
 impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
     for Repeat<R, Ident<'s>>
 {
-    type Lowered = Repeat<R, Slot>;
+    type Lowered = Repeat<R, S::Name>;
 
     fn lower(
         &self,
         scope: &mut S,
-    ) -> Result<Repeat<R, Slot>, SpannedError> {
+    ) -> Result<Repeat<R, S::Name>, SpannedError> {
         Ok(Repeat {
             path: self.path.lower(&mut scope.nested())?,
             quantifier: self.quantifier,
