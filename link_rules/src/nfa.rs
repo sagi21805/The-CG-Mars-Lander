@@ -11,8 +11,8 @@ use link_grammar::LinkRelation;
 use crate::ast::File;
 use crate::error::CompileError;
 use crate::hir::{
-    Choice, ConceptCall, ConceptSlots, Move, Origin, Path, Quantifier,
-    Repeat, Rule, Slot, Step, Trip, Walk,
+    Choice, ConceptCall, ConceptSlots, More, Move, Origin, Path, Repeat,
+    Rule, Slot, Step, Trip, Walk,
 };
 use crate::link_pattern::Links;
 use crate::lower::Lowering;
@@ -101,16 +101,14 @@ impl<R: LinkRelation> Program<R> {
         }
     }
 
-    /// `min` copies of the path, then a star or `max - min` optional
-    /// copies.
+    /// `min` copies of the path, then a star or the optional copies.
     ///
     /// `x{2,3} -> x ; x ; split L1, L2 ; L1: x ; L2:`
     fn repeat(&mut self, Repeat { path, quantifier }: &Repeat<R, Slot>) {
-        let Quantifier { min, max } = *quantifier;
-        (0..min).for_each(|_| path.compile(self));
-        match max {
-            None => self.star(path),
-            Some(max) => self.optional(path, max - min),
+        (0..quantifier.min).for_each(|_| path.compile(self));
+        match quantifier.more {
+            More::Unlimited => self.star(path),
+            More::UpTo(count) => self.optional(path, count),
         }
     }
 

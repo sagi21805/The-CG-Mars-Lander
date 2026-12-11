@@ -11,8 +11,8 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    Choice, LinkEnd, Move, Origin, Path, Quantifier, Repeat, Step, Trip,
-    Walk,
+    Choice, LinkEnd, More, Move, Origin, Path, Quantifier, Repeat, Step,
+    Trip, Walk,
 };
 use crate::link_pattern::{
     LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
@@ -272,32 +272,34 @@ impl<'s> Parse<'s> for Option<Quantifier> {
         if input.eat::<Token![+]>() {
             return Ok(Some(Quantifier::at_least(1)));
         }
-        let brace_at = input.next_at();
-        let Some(Braced(range)) =
-            Braced::parse_optional_with(input, Quantifier::range)?
-        else {
-            return Ok(None);
-        };
-        if range.max.is_some_and(|max| max < range.min) {
-            let kind = ErrorKind::EmptyRepetition;
-            return Err(SpannedError::new(brace_at, kind));
-        }
-        Ok(Some(range))
+        let range = Braced::parse_optional_with(input, Quantifier::range)?;
+        Ok(range.map(|Braced(range)| range))
     }
 }
 
 impl Quantifier {
     /// The inside of a range, `number [ "," [ number ] ]`.
     ///
-    /// `{2} -> 2 to 2`, `{2,} -> 2 or more`, `{1,3} -> 1 to 3`
+    /// `{2} -> 2, up to 0 more`, `{2,} -> 2 or more`,
+    /// `{1,3} -> 1, up to 2 more`
     fn range(input: &mut ParseStream<'_>) -> Result<Self, SpannedError> {
         let min = input.parse::<Digits>()?.number()?;
-        let max = if input.eat::<Token![,]>() {
-            input.read::<Digits>().map(Digits::number).transpose()?
-        } else {
-            Some(min)
+        if !input.eat::<Token![,]>() {
+            return Ok(Self {
+                min,
+                more: More::UpTo(0),
+            });
+        }
+        let Some(max) = input.read::<Digits>() else {
+            return Ok(Self::at_least(min));
         };
-        Ok(Self { min, max })
+        let more = max.number()?.checked_sub(min).ok_or_else(|| {
+            SpannedError::new(max.at, ErrorKind::EmptyRepetition)
+        })?;
+        Ok(Self {
+            min,
+            more: More::UpTo(more),
+        })
     }
 }
 
