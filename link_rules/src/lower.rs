@@ -92,7 +92,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
             .relation
             .try_map(|argument| self.argument(argument, &mut scope))?;
         Ok(Rule {
-            anchor: item.anchor.0,
+            anchor: item.anchor,
             walk,
             relation,
             slots: scope.slots(),
@@ -204,10 +204,7 @@ impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
 
     fn lower(&self, scope: &mut S) -> Result<Move<R, Slot>, SpannedError> {
         Ok(match self {
-            Self::Step { link, end } => Move::Step {
-                link: *link,
-                end: *end,
-            },
+            Self::Step(step) => Move::Step(step.clone()),
             Self::Save(name) => Move::Save(scope.save(*name)?),
             Self::Choice(alternatives) => {
                 Move::Choice(alternatives.lower(&mut scope.nested())?)

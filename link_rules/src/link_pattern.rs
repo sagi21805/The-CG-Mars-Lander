@@ -8,7 +8,7 @@ pub(crate) const SUBSCRIPT_POSITIONS: usize = 9;
 
 /// A link label that a rule looks for, such as `MVp` or `PP!`. Each link
 /// of a file picks its matching, and a list such as `[PP! | I]` mixes
-/// them, so the anchor and every step hold this.
+/// them, so [`Links`] holds this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LinkPattern<R: LinkRelation = Relation> {
     /// `MVp`, which matches `MVp` and `MVpn`.
@@ -25,6 +25,17 @@ impl<R: LinkRelation> LinkPattern<R> {
             Self::AtLeast(pattern) => pattern.matches(label),
             Self::Exact(pattern) => pattern.matches(label),
         }
+    }
+}
+
+/// `[PP! | I]`, one or more patterns in priority order.
+#[derive(Debug, Clone)]
+pub(crate) struct Links<R: LinkRelation>(pub Vec<LinkPattern<R>>);
+
+impl<R: LinkRelation> Links<R> {
+    /// Whether `label` matches one of the patterns.
+    pub(crate) fn matches(&self, label: LinkLabel<R>) -> bool {
+        self.0.iter().any(|pattern| pattern.matches(label))
     }
 }
 

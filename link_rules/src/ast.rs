@@ -10,9 +10,11 @@ use conceptual_graphs::{ConceptualRelation, RelationKind};
 use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::{LinkEnd, Move, Origin, Path, Quantifier, Trip, Walk};
+use crate::hir::{
+    LinkEnd, Move, Origin, Path, Quantifier, Step, Trip, Walk,
+};
 use crate::link_pattern::{
-    LinkPattern, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
+    LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
 };
 use crate::parse::{
     Braced, Bracketed, Parenthesized, Parse, ParseStream, Punctuated,
@@ -198,20 +200,12 @@ fn item<'s, R: LinkRelation>(
     atom(input)?.with_suffixes(input)
 }
 
-/// `step | group`, where a step is `links end` and a group is
-/// `"(" choice ")"`. A step's list of links becomes a choice in list
-/// order.
-///
-/// `[G | AN].L -> (G.L | AN.L)`
+/// `step | group`, where a group is `"(" choice ")"`.
 fn atom<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
 ) -> Result<Path<R, Ident<'s>>, SpannedError> {
-    if let Some(Links(links)) = input.parse()? {
-        let end = input.parse()?;
-        let steps = links
-            .into_iter()
-            .map(|link| Path(vec![Move::Step { link, end }]));
-        return Ok(Path::choice(steps.collect()));
+    if let Some(step) = input.parse()? {
+        return Ok(Path(vec![Move::Step(step)]));
     }
     if let Some(Parenthesized(path)) =
         Parenthesized::parse_optional_with(input, choice)?
@@ -219,6 +213,17 @@ fn atom<'s, R: LinkRelation>(
         return Ok(path);
     }
     Err(input.error(ErrorKind::Expected("`[` or `(`")))
+}
+
+/// `links end`, if a `[` comes next.
+impl<'s, R: LinkRelation> Parse<'s> for Option<Step<R>> {
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
+        let Some(links) = input.parse()? else {
+            return Ok(None);
+        };
+        let end = input.parse()?;
+        Ok(Some(Step { links, end }))
+    }
 }
 
 impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
@@ -306,8 +311,6 @@ impl<'s> Parse<'s> for LinkEnd {
 }
 
 /// `"[" link { "|" link } "]"`, in list order.
-pub(crate) struct Links<R: LinkRelation>(pub Vec<LinkPattern<R>>);
-
 impl<'s, R: LinkRelation> Parse<'s> for Links<R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         let Bracketed(links): Bracketed<Punctuated<_, Token![|]>> =

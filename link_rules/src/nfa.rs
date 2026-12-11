@@ -11,10 +11,10 @@ use link_grammar::LinkRelation;
 use crate::ast::File;
 use crate::error::CompileError;
 use crate::hir::{
-    ConceptCall, ConceptSlots, LinkEnd, Move, Origin, Path, Quantifier,
-    Rule, Slot, Trip, Walk,
+    ConceptCall, ConceptSlots, Move, Origin, Path, Quantifier, Rule, Slot,
+    Step, Trip, Walk,
 };
-use crate::link_pattern::LinkPattern;
+use crate::link_pattern::Links;
 use crate::lower::Lowering;
 use crate::parse::ParseStream;
 
@@ -211,11 +211,8 @@ impl<R: LinkRelation> Compile<R> for Path<R, Slot> {
 impl<R: LinkRelation> Compile<R> for Move<R, Slot> {
     fn compile(&self, program: &mut Program<R>) {
         match self {
-            Self::Step { link, end } => {
-                program.push(Instruction::Step {
-                    link: *link,
-                    end: *end,
-                });
+            Self::Step(step) => {
+                program.push(Instruction::Step(step.clone()));
             }
             Self::Save(slot) => {
                 program.push(Instruction::Save(*slot));
@@ -232,7 +229,7 @@ impl<R: LinkRelation> Compile<R> for Move<R, Slot> {
 #[derive(Debug)]
 pub(crate) struct RuleEntry<R: LinkRelation> {
     /// The patterns a starting link must match.
-    pub anchor: Vec<LinkPattern<R>>,
+    pub anchor: Links<R>,
     /// The first instruction.
     pub start: InstructionId,
     /// How many names the rule saves, to size the captures.
@@ -251,12 +248,7 @@ pub(crate) enum Instruction<R: LinkRelation> {
     /// Goes to a word without following a link.
     Origin(Origin<Slot>),
     /// Follows one link.
-    Step {
-        /// The label the link must match.
-        link: LinkPattern<R>,
-        /// The end of the link to land on.
-        end: LinkEnd,
-    },
+    Step(Step<R>),
     /// Saves the current word.
     Save(Slot),
     /// Tries each target, highest priority first.

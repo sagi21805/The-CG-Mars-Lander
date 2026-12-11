@@ -7,13 +7,13 @@
 use conceptual_graphs::ConceptualRelation;
 use link_grammar::LinkRelation;
 
-use crate::link_pattern::LinkPattern;
+use crate::link_pattern::Links;
 
 /// A rule with every name lowered to a slot, and the relation it builds.
 #[derive(Debug)]
 pub(crate) struct Rule<R: LinkRelation> {
     /// The patterns a starting link may match.
-    pub anchor: Vec<LinkPattern<R>>,
+    pub anchor: Links<R>,
     /// The written walk.
     pub walk: Walk<R, Slot>,
     /// The relation, with the concept of each field, walked after `walk`
@@ -104,12 +104,7 @@ impl<R: LinkRelation, N> Path<R, N> {
 #[derive(Debug)]
 pub(crate) enum Move<R: LinkRelation, N> {
     /// Follows one link from the current word.
-    Step {
-        /// The label the link must match.
-        link: LinkPattern<R>,
-        /// The end of the link to land on.
-        end: LinkEnd,
-    },
+    Step(Step<R>),
     /// Saves the current word to a name.
     Save(N),
     /// Two or more alternatives, in priority order.
@@ -121,6 +116,18 @@ pub(crate) enum Move<R: LinkRelation, N> {
         /// How many times.
         quantifier: Quantifier,
     },
+}
+
+/// Follows a link that matches one of `links` from the current word, and
+/// lands on its `end`. The links are tried in list order.
+///
+/// `[G | AN].L`
+#[derive(Debug, Clone)]
+pub(crate) struct Step<R: LinkRelation> {
+    /// The labels the link may match, in priority order.
+    pub links: Links<R>,
+    /// The end of the link to land on.
+    pub end: LinkEnd,
 }
 
 /// A checked part of a walk whose slots can be replaced, to inline a
@@ -173,10 +180,7 @@ impl<R: LinkRelation> Rename for Path<R, Slot> {
 impl<R: LinkRelation> Rename for Move<R, Slot> {
     fn renamed(&self, rename: &impl Fn(Slot) -> Slot) -> Self {
         match self {
-            Self::Step { link, end } => Self::Step {
-                link: *link,
-                end: *end,
-            },
+            Self::Step(step) => Self::Step(step.clone()),
             Self::Save(slot) => Self::Save(rename(*slot)),
             Self::Choice(alternatives) => {
                 Self::Choice(alternatives.renamed(rename))

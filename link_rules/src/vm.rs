@@ -8,8 +8,7 @@ use std::collections::BTreeSet;
 use conceptual_graphs::{Concept, Context, FoundRelation};
 use link_grammar::{Language, Link, LinkRelation, Linkage, Word};
 
-use crate::hir::{ConceptSlots, LinkEnd, Origin, Slot};
-use crate::link_pattern::LinkPattern;
+use crate::hir::{ConceptSlots, LinkEnd, Origin, Slot, Step};
 use crate::nfa::{Instruction, InstructionId, Program, RuleEntry};
 
 impl<R: LinkRelation> Program<R> {
@@ -47,21 +46,23 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
         }
     }
 
-    /// The words that a link matching `pattern` reaches from `word`,
-    /// landing on `end`, in linkage order. Landing on the right end means
+    /// The words that `step` reaches from `word`, by its patterns in
+    /// list order, then in linkage order. Landing on the right end means
     /// that `word` is the left end.
     fn reached(
         &self,
         word: usize,
-        pattern: LinkPattern<L::Relation>,
-        end: LinkEnd,
+        step: &Step<L::Relation>,
     ) -> impl Iterator<Item = usize> {
-        self.links.iter().filter_map(move |link| {
-            let (from, to) = match end {
-                LinkEnd::Right => (link.left, link.right),
-                LinkEnd::Left => (link.right, link.left),
-            };
-            (from == word && pattern.matches(link.label())).then_some(to)
+        step.links.0.iter().flat_map(move |pattern| {
+            self.links.iter().filter_map(move |link| {
+                let (from, to) = match step.end {
+                    LinkEnd::Right => (link.left, link.right),
+                    LinkEnd::Left => (link.right, link.left),
+                };
+                (from == word && pattern.matches(link.label()))
+                    .then_some(to)
+            })
         })
     }
 
@@ -73,11 +74,7 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
             .flat_map(|rule| {
                 self.links
                     .iter()
-                    .filter(|link| {
-                        rule.anchor
-                            .iter()
-                            .any(|pattern| pattern.matches(link.label()))
-                    })
+                    .filter(|link| rule.anchor.matches(link.label()))
                     .filter_map(|link| self.rule_relation(rule, *link))
             })
             .collect()
@@ -163,9 +160,7 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
                     at.pc = at.pc.next();
                 }
                 Instruction::Jmp(target) => at.pc = *target,
-                Instruction::Step { link, end } => {
-                    return self.step(&at, *link, *end);
-                }
+                Instruction::Step(step) => return self.step(&at, step),
                 Instruction::Split(targets) => {
                     return self.split(at, targets);
                 }
@@ -189,16 +184,15 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         }
     }
 
-    /// Follows each link from `at` that matches `pattern`, in linkage
-    /// order.
+    /// Follows each link from `at` that `step` reaches, in the order
+    /// [`Matcher::reached`] gives.
     fn step(
         &mut self,
         at: &Position,
-        pattern: LinkPattern<L::Relation>,
-        end: LinkEnd,
+        step: &Step<L::Relation>,
     ) -> Option<Captures> {
         let matcher = self.matcher;
-        matcher.reached(at.word, pattern, end).find_map(|word| {
+        matcher.reached(at.word, step).find_map(|word| {
             self.run(Position {
                 pc: at.pc.next(),
                 word,
