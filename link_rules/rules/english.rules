@@ -170,7 +170,7 @@ adjective([A]) {
 noun_modifier([AN]) {
     ^.R:thing,
     ^.L:quality
-} => Attribute(noun(thing), single(quality)) ;
+} => Attribute(single(thing), single(quality)) ;
 
 //       +----Osm----+     +---Js---+
 //       |    ^^^    |     |   ^^   |
