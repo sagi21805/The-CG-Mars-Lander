@@ -11,11 +11,10 @@ trip       = origin { ":" name } [ "->" sequence ] ;
 origin     = "^" end | "@" name ;            (* starting link, saved word *)
 
 sequence   = item { "->" item } ;
-item       = atom { postfix } ;              (* apply left to right *)
-atom       = step | group ;                  (* what a postfix applies to *)
+item       = atom [ ":" name ] [ quantifier ] ;  (* x:a* repeats x:a *)
+atom       = step | group ;
 step       = links end ;
 group      = "(" sequence ")" ;
-postfix    = quantifier | ":" name ;
 end        = ".L" | ".R" ;
 
 links      = "[" link { "|" link } "]" ;    (* list order is priority *)
@@ -37,31 +36,33 @@ digit         = "0" | ... | "9" ;
      `[word]Δ_R X` (theory.pdf, §5.1, eq. 5.1 to 5.4). `[X | Y].L` follows
      an `X` or a `Y` link. `^.L` and `^.R` are the ends of the rule's
      starting link. `!` requires exactly that subscript.
-   - An atom is what a postfix applies to. It is a step, which starts with
-     `[`, or a group, which starts with `(` and holds a sequence, such as
-     `([D].L:quantity->[NN].L:quantity*)?`.
+   - An atom is what a save and a quantifier apply to. It is a step, which
+     starts with `[`, or a group, which starts with `(` and holds a
+     sequence, such as `([D].L:quantity->[NN].L:quantity*)?`.
    - A block holds the trips of a rule or a concept.
    - Every trip starts at an origin, so a walk always stands on a word.
      Only saves, not quantifiers, may follow an origin.
    - Trips run in written order. A list of links gives priority to the
-     link written first. Quantifiers are greedy, and postfixes apply
-     left to right.
+     link written first. Quantifiers are greedy.
    - A saved name holds every word saved to it. `@name` and `concept(name)`
      use the last one. A concept's `words` and `quantity` take all of them,
      once each, in sentence order. A concept's input word is its
      parameter, which is the caller's name, so the concept can't save to
      it.
    - A save must happen, so a name is saved outside every repetition.
-     Only a concept's `words` and `quantity` may be saved inside one, and such a save doesn't make the name surely saved. A
-     rule that wants the last word of `x:a+` writes `x+:a`.
+     Only a concept's `words` and `quantity` may be saved inside one, and
+     such a save doesn't make the name surely saved. A rule that wants the
+     last word of `[X].R+` writes `([X].R+):a`.
    - A relation's concepts are walked after the rule's path, as if their
      paths were written at its end, each with its own names. A starting
      link gives at most one relation, from the first way through the
-     rule's walk and its concepts that matches, so a concept uses its first match, and
-     a concept that doesn't match makes the walk backtrack.
+     rule's walk and its concepts that matches, so a concept uses its
+     first match, and a concept that doesn't match makes the walk
+     backtrack.
    - Errors. An unknown link, concept or relation. A concept named before
      its declaration. Two declarations with one name. A wrong argument
      count. A name used on a path before it is saved. A name other than a
-     concept's `words` and `quantity` saved inside a repetition. A concept that may not save `words`, names anything but
-     its parameter, `words` and `quantity`, calls its parameter `words` or
-     `quantity`, saves to its parameter, or uses `^`. *)
+     concept's `words` and `quantity` saved inside a repetition. A
+     concept that may not save `words`, names anything but its parameter,
+     `words` and `quantity`, calls its parameter `words` or `quantity`,
+     saves to its parameter, or uses `^`. *)

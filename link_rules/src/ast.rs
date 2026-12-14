@@ -185,11 +185,11 @@ fn sequence<'s, R: LinkRelation>(
         .map(|items| items.into_iter().flatten().collect())
 }
 
-/// `atom { postfix }`
+/// `atom [ ":" name ] [ quantifier ]`
 fn item<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
 ) -> Result<Path<R, Ident<'s>>, SpannedError> {
-    atom(input)?.with_suffixes(input)
+    atom(input)?.with_postfixes(input)
 }
 
 /// `step | group`, where a group is `"(" sequence ")"`. A group is its
@@ -220,26 +220,24 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<Step<R>> {
 }
 
 impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
-    /// This path with the suffixes that follow it (`:name`, `?`, `*`,
-    /// `+`), applied left to right.
+    /// This path with the save and the quantifier that may follow it.
+    /// The quantifier repeats the save too.
     ///
-    /// `x:a*` -> `(x:a)*`, `x*:a` -> `(x*):a`
-    fn with_suffixes(
+    /// `x:a*` -> `(x:a)*`
+    fn with_postfixes(
         mut self,
         input: &mut ParseStream<'s>,
     ) -> Result<Self, SpannedError> {
-        loop {
-            if input.eat::<Token![:]>() {
-                self.0.push(Move::Save(input.parse()?));
-            } else if let Some(quantifier) = input.parse()? {
-                self = Path(vec![Move::Repeat(Repeat {
-                    path: self,
-                    quantifier,
-                })]);
-            } else {
-                return Ok(self);
-            }
+        if input.eat::<Token![:]>() {
+            self.0.push(Move::Save(input.parse()?));
         }
+        let Some(quantifier) = input.parse()? else {
+            return Ok(self);
+        };
+        Ok(Path(vec![Move::Repeat(Repeat {
+            path: self,
+            quantifier,
+        })]))
     }
 }
 
