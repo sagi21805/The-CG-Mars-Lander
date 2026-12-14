@@ -16,7 +16,7 @@ impl<R: LinkRelation> Program<R> {
     /// order, then in link order. A starting link gives the rule's
     /// relation when the rule's walk matches from it.
     pub fn relations<'l, L: Language<Relation = R>>(
-        &self,
+        &'static self,
         linkage: &'l Linkage<'l, L>,
     ) -> Vec<FoundRelation<'l, L>> {
         Matcher::new(self, linkage).relations()
@@ -24,19 +24,19 @@ impl<R: LinkRelation> Program<R> {
 }
 
 /// A program applied to one linkage.
-struct Matcher<'p, 'l, L: Language> {
+struct Matcher<'l, L: Language> {
     /// The compiled rules.
-    program: &'p Program<L::Relation>,
+    program: &'static Program<L::Relation>,
     /// The linkage's links, collected once because every step scans them.
     links: Vec<Link<'l, L>>,
     /// The words by position, because a `Word`'s index is private.
     words: Vec<Word<'l, L>>,
 }
 
-impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
+impl<'l, L: Language> Matcher<'l, L> {
     /// `program`, ready to run over `linkage`.
     fn new(
-        program: &'p Program<L::Relation>,
+        program: &'static Program<L::Relation>,
         linkage: &'l Linkage<'l, L>,
     ) -> Self {
         Self {
@@ -128,18 +128,18 @@ impl<'p, 'l, L: Language> Matcher<'p, 'l, L> {
 }
 
 /// One walk from one starting link.
-struct Walk<'m, 'p, 'l, L: Language> {
+struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
-    matcher: &'m Matcher<'p, 'l, L>,
+    matcher: &'m Matcher<'l, L>,
     /// The starting link, for `^.L` and `^.R`.
     anchor: Link<'l, L>,
     /// The splits on the current path, for the cycle guard.
     splits: Vec<Position>,
 }
 
-impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
+impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
     /// A walk over `matcher`'s linkage from `anchor`.
-    fn new(matcher: &'m Matcher<'p, 'l, L>, anchor: Link<'l, L>) -> Self {
+    fn new(matcher: &'m Matcher<'l, L>, anchor: Link<'l, L>) -> Self {
         Self {
             matcher,
             anchor,
