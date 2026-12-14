@@ -101,6 +101,8 @@ impl<'s> Scope<'s> for RuleScope<'s> {
         Err(ErrorKind::NestedSave(name.to_owned()))
     }
 
+    /// The slot that `concept(name)` reads, because a rule's trips start
+    /// only at `^`.
     fn saved(&self, name: &'s str) -> Result<Slot, ErrorKind> {
         self.slot_of(name)
             .ok_or_else(|| ErrorKind::UnsavedName(name.to_owned()))

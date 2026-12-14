@@ -104,7 +104,7 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<ItemRule<'s, R>> {
             return Ok(None);
         };
         let Parenthesized(anchor) = input.parse()?;
-        let walk = block::<_, Origin<_>>(input)?;
+        let walk = block::<_, AnchorOrigin>(input)?;
         input.parse::<Token![=>]>()?;
         let relation = input.parse()?;
         input.parse::<Token![;]>()?;
@@ -144,17 +144,19 @@ fn trip<'s, R: LinkRelation, O: Parse<'s> + Into<Origin<Ident<'s>>>>(
     Ok(Trip { origin, path })
 }
 
-/// `"^" end | "@" name`
-impl<'s> Parse<'s> for Origin<Ident<'s>> {
+/// `"^" end`, the only origin a rule has, because it reads saved words
+/// only through the concepts its relation calls.
+struct AnchorOrigin(LinkEnd);
+
+impl<'s> Parse<'s> for AnchorOrigin {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        if input.eat::<Token![^]>() {
-            return input.parse().map(Self::Anchor);
-        }
-        if input.eat::<Token![@]>() {
-            return input.parse().map(Self::Saved);
-        }
-        Err(input.error(ErrorKind::Expected("`^` or `@`")))
+        input.parse::<Token![^]>()?;
+        input.parse().map(Self)
     }
+}
+
+impl From<AnchorOrigin> for Origin<Ident<'_>> {
+    fn from(AnchorOrigin(end): AnchorOrigin) -> Self { Self::Anchor(end) }
 }
 
 /// `"@" name`, the only origin a concept has, because it has no starting

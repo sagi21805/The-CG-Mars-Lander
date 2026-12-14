@@ -70,7 +70,7 @@ pub(crate) struct Trip<R: LinkRelation, N> {
 pub(crate) enum Origin<N> {
     /// An end of the starting link. Only rules have one.
     Anchor(LinkEnd),
-    /// The latest word saved to a name.
+    /// The latest word saved to a name. Only concepts have one.
     Saved(N),
 }
 
