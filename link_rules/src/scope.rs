@@ -8,7 +8,7 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    ConceptCall, ConceptName, ConceptSlots, Rename, Slot, Walk,
+    ConceptCall, ConceptParameters, ConceptSlots, Rename, Slot, Walk,
 };
 use crate::token::Ident;
 
@@ -28,7 +28,7 @@ pub(crate) trait Scope<'s> {
 
     /// The name that `@name` or `concept(name)` reads, which is surely
     /// saved.
-    fn saved(&self, name: &'s str) -> Result<Self::Name, ErrorKind>;
+    fn read(&self, name: &'s str) -> Result<Self::Name, ErrorKind>;
 }
 
 /// A rule's names, each a slot. A name gets its slot when it is saved
@@ -43,15 +43,15 @@ impl<'s> RuleScope<'s> {
     pub(crate) fn new() -> Self { Self { names: Vec::new() } }
 
     /// The slot named `name`, if the rule has one.
-    fn slot_of(&self, name: &str) -> Option<Slot> {
+    fn slot_named(&self, name: &str) -> Option<Slot> {
         self.names
             .iter()
             .position(|known| *known == Some(name))
             .map(Slot::new)
     }
 
-    /// Gives `name` the next slot.
-    fn push(&mut self, name: Option<&'s str>) -> Slot {
+    /// The next slot, named `name`.
+    fn new_slot(&mut self, name: Option<&'s str>) -> Slot {
         self.names.push(name);
         Slot::new(self.names.len() - 1)
     }
@@ -59,7 +59,7 @@ impl<'s> RuleScope<'s> {
     /// How many slots the rule uses, its concepts' included.
     pub(crate) fn slots(&self) -> u16 {
         u16::try_from(self.names.len())
-            .expect("`push` gave every slot a `u16` index")
+            .expect("`new_slot` gave every slot a `u16` index")
     }
 
     /// A call of the concept whose walk is `concept`, from the word saved
@@ -70,17 +70,17 @@ impl<'s> RuleScope<'s> {
     /// quantity -> quantity'
     pub(crate) fn concept_call<R: LinkRelation>(
         &mut self,
-        concept: &Walk<R, ConceptName>,
+        concept: &Walk<R, ConceptParameters>,
         word: Slot,
     ) -> ConceptCall<R> {
         let slots = ConceptSlots {
-            words: self.push(None),
-            quantity: self.push(None),
+            words: self.new_slot(None),
+            quantity: self.new_slot(None),
         };
-        let walk = concept.renamed(&|name| match name {
-            ConceptName::Parameter => word,
-            ConceptName::Words => slots.words,
-            ConceptName::Quantity => slots.quantity,
+        let walk = concept.renamed(&|parameter| match parameter {
+            ConceptParameters::Parameter => word,
+            ConceptParameters::Words => slots.words,
+            ConceptParameters::Quantity => slots.quantity,
         });
         ConceptCall { walk, slots }
     }
@@ -91,7 +91,9 @@ impl<'s> Scope<'s> for RuleScope<'s> {
 
     /// The name's slot, or the next one the first time it is saved.
     fn save(&mut self, name: &'s str) -> Result<Slot, ErrorKind> {
-        Ok(self.slot_of(name).unwrap_or_else(|| self.push(Some(name))))
+        Ok(self
+            .slot_named(name)
+            .unwrap_or_else(|| self.new_slot(Some(name))))
     }
 
     /// An error, because a rule saves only outside every repetition.
@@ -101,8 +103,8 @@ impl<'s> Scope<'s> for RuleScope<'s> {
 
     /// The slot that `concept(name)` reads, because a rule's trips start
     /// only at `^`.
-    fn saved(&self, name: &'s str) -> Result<Slot, ErrorKind> {
-        self.slot_of(name)
+    fn read(&self, name: &'s str) -> Result<Slot, ErrorKind> {
+        self.slot_named(name)
             .ok_or_else(|| ErrorKind::UnsavedName(name.to_owned()))
     }
 }
@@ -120,7 +122,7 @@ impl<'s> ConceptScope<'s> {
     /// can't be `words` or `quantity`, which would make the input and an
     /// output one name.
     pub(crate) fn new(parameter: Ident<'s>) -> Result<Self, SpannedError> {
-        if ConceptName::output(parameter.text).is_some() {
+        if ConceptParameters::try_from(parameter.text).is_ok() {
             let kind = ErrorKind::DuplicateName(parameter.text.to_owned());
             return Err(SpannedError::new(parameter.at, kind));
         }
@@ -130,26 +132,17 @@ impl<'s> ConceptScope<'s> {
         })
     }
 
-    /// The concept's name for `name`.
-    fn name_of(&self, name: &str) -> Result<ConceptName, ErrorKind> {
-        if name == self.parameter {
-            return Ok(ConceptName::Parameter);
-        }
-        ConceptName::output(name).ok_or_else(|| {
-            ErrorKind::UnknownConceptName {
-                name: name.to_owned(),
-                parameter: self.parameter.to_owned(),
-            }
-        })
-    }
-
     /// `words` or `quantity`, the names a concept saves to. Its parameter
     /// is the caller's word, so it can't be saved to.
-    fn output_of(&self, name: &str) -> Result<ConceptName, ErrorKind> {
-        let output = self.name_of(name)?;
-        (output != ConceptName::Parameter)
-            .then_some(output)
-            .ok_or_else(|| ErrorKind::ParameterSave(name.to_owned()))
+    fn output_named(
+        &self,
+        name: &str,
+    ) -> Result<ConceptParameters, ErrorKind> {
+        if name == self.parameter {
+            return Err(ErrorKind::ParameterSave(name.to_owned()));
+        }
+        ConceptParameters::try_from(name)
+            .map_err(|name| ErrorKind::ConceptOutput(name.to_owned()))
     }
 
     /// Whether the concept is sure to save `words`.
@@ -157,11 +150,14 @@ impl<'s> ConceptScope<'s> {
 }
 
 impl<'s> Scope<'s> for ConceptScope<'s> {
-    type Name = ConceptName;
+    type Name = ConceptParameters;
 
-    fn save(&mut self, name: &'s str) -> Result<ConceptName, ErrorKind> {
-        let output = self.output_of(name)?;
-        if output == ConceptName::Words {
+    fn save(
+        &mut self,
+        name: &'s str,
+    ) -> Result<ConceptParameters, ErrorKind> {
+        let output = self.output_named(name)?;
+        if output == ConceptParameters::Words {
             self.saves_words = true;
         }
         Ok(output)
@@ -171,14 +167,14 @@ impl<'s> Scope<'s> for ConceptScope<'s> {
     fn save_nested(
         &self,
         name: &'s str,
-    ) -> Result<ConceptName, ErrorKind> {
-        self.output_of(name)
+    ) -> Result<ConceptParameters, ErrorKind> {
+        self.output_named(name)
     }
 
     /// The parameter, because a concept's trips start only there.
-    fn saved(&self, name: &'s str) -> Result<ConceptName, ErrorKind> {
+    fn read(&self, name: &'s str) -> Result<ConceptParameters, ErrorKind> {
         (name == self.parameter)
-            .then_some(ConceptName::Parameter)
+            .then_some(ConceptParameters::Parameter)
             .ok_or_else(|| ErrorKind::ConceptOrigin {
                 name: name.to_owned(),
                 parameter: self.parameter.to_owned(),
@@ -190,18 +186,15 @@ impl<'s> Scope<'s> for ConceptScope<'s> {
 #[ext(name = ReadName)]
 pub(crate) impl<'s, S: Scope<'s>> S {
     /// The name that `@name` or `concept(name)` reads.
-    fn saved_name(
-        &self,
-        name: Ident<'s>,
-    ) -> Result<S::Name, SpannedError> {
-        self.saved(name.text)
+    fn read_name(&self, name: Ident<'s>) -> Result<S::Name, SpannedError> {
+        self.read(name.text)
             .map_err(|kind| SpannedError::new(name.at, kind))
     }
 }
 
-/// A scope that `:name` saves to. Paths lower with one, because the only
-/// move that uses a name is a save.
-pub(crate) trait SaveName<'s> {
+/// A scope that a path lowers with. The only move that uses a name is a
+/// save, so it only saves.
+pub(crate) trait PathScope<'s> {
     /// What a written name lowers to.
     type Name: Copy;
 
@@ -218,7 +211,7 @@ pub(crate) trait SaveName<'s> {
     ) -> Result<Self::Name, SpannedError>;
 }
 
-impl<'s, S: Scope<'s>> SaveName<'s> for S {
+impl<'s, S: Scope<'s>> PathScope<'s> for S {
     type Name = <S as Scope<'s>>::Name;
     type Scope = S;
 
@@ -234,7 +227,7 @@ impl<'s, S: Scope<'s>> SaveName<'s> for S {
 /// saves change nothing, so it only borrows the scope.
 pub(crate) struct NestedScope<'n, S>(&'n S);
 
-impl<'s, S: Scope<'s>> SaveName<'s> for NestedScope<'_, S> {
+impl<'s, S: Scope<'s>> PathScope<'s> for NestedScope<'_, S> {
     type Name = S::Name;
     type Scope = S;
 

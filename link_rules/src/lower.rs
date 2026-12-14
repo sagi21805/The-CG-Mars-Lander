@@ -8,9 +8,10 @@ use link_grammar::LinkRelation;
 use crate::ast::{Argument, Declaration, File, ItemConcept, ItemRule};
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    ConceptCall, ConceptName, Move, Origin, Path, Repeat, Rule, Trip, Walk,
+    ConceptCall, ConceptParameters, Move, Origin, Path, Repeat, Rule,
+    Trip, Walk,
 };
-use crate::scope::{ConceptScope, ReadName, RuleScope, SaveName, Scope};
+use crate::scope::{ConceptScope, PathScope, ReadName, RuleScope, Scope};
 use crate::token::Ident;
 
 /// What the declarations lowered so far have introduced.
@@ -19,7 +20,7 @@ pub(crate) struct Lowering<'s, R: LinkRelation> {
     declared: BTreeSet<&'s str>,
     /// The walk of each concept, for the rules below to call. A
     /// `BTreeMap`, so nothing depends on hash order.
-    concepts: BTreeMap<&'s str, Walk<R, ConceptName>>,
+    concepts: BTreeMap<&'s str, Walk<R, ConceptParameters>>,
 }
 
 impl<'s, R: LinkRelation> Lowering<'s, R> {
@@ -103,14 +104,14 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
             let kind = ErrorKind::UnknownConcept(concept.text.to_owned());
             return Err(SpannedError::new(concept.at, kind));
         };
-        let word = scope.saved_name(argument.word)?;
+        let word = scope.read_name(argument.word)?;
         Ok(scope.concept_call(body, word))
     }
 }
 
 /// A part of a walk that names saved words, lowered into one that refers
 /// to them as the scope `S` does, by slot in a rule and by
-/// [`ConceptName`] in a concept. The tree keeps its shape.
+/// [`ConceptParameters`] in a concept. The tree keeps its shape.
 ///
 /// `@head:words` -> `@0:1`
 pub(crate) trait Lower<S> {
@@ -169,13 +170,13 @@ impl<'s, S: Scope<'s>> Lower<S> for Origin<Ident<'s>> {
     ) -> Result<Origin<S::Name>, SpannedError> {
         match *self {
             Self::Anchor(end) => Ok(Origin::Anchor(end)),
-            Self::Saved(name) => scope.saved_name(name).map(Origin::Saved),
+            Self::Saved(name) => scope.read_name(name).map(Origin::Saved),
         }
     }
 }
 
 /// A path only saves names, so it lowers with any scope that saves.
-impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
+impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
     for Path<R, Ident<'s>>
 {
     type Lowered = Path<R, S::Name>;
@@ -188,7 +189,7 @@ impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
     }
 }
 
-impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
+impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
     for Move<R, Ident<'s>>
 {
     type Lowered = Move<R, S::Name>;
@@ -206,7 +207,7 @@ impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
 }
 
 /// The path lowers with the scope seen from inside a repetition.
-impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
+impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
     for Repeat<R, Ident<'s>>
 {
     type Lowered = Repeat<R, S::Name>;

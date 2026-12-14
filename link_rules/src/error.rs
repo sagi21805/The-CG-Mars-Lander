@@ -94,18 +94,9 @@ pub(crate) enum ErrorKind {
     /// The concept can finish without saving `words`.
     #[error("the concept `{0}` may not save `words`")]
     ConceptWithoutWords(String),
-    /// A concept names something other than its parameter, `words` and
-    /// `quantity`.
-    #[error(
-        "a concept names only `{parameter}`, `words` and `quantity`, not \
-         `{name}`"
-    )]
-    UnknownConceptName {
-        /// The name as written.
-        name: String,
-        /// The concept's parameter.
-        parameter: String,
-    },
+    /// A concept saves to something other than `words` and `quantity`.
+    #[error("a concept saves only to `words` and `quantity`, not `{0}`")]
+    ConceptOutput(String),
     /// A concept starts a trip from a name other than its parameter.
     #[error(
         "a concept's trips start at its parameter `{parameter}`, not \
