@@ -70,7 +70,8 @@ pub(crate) struct Trip<R: LinkRelation, N> {
 pub(crate) enum Origin<N> {
     /// An end of the starting link. Only rules have one.
     Anchor(LinkEnd),
-    /// The latest word saved to a name. Only concepts have one.
+    /// The latest word saved to a name. Only concepts have one, at their
+    /// parameter.
     Saved(N),
 }
 
@@ -127,7 +128,7 @@ pub(crate) struct Repeat<R: LinkRelation, N> {
 
 /// A name in a concept's walk. A call replaces each with a slot of the
 /// rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConceptName {
     /// The caller's word, named by the concept's parameter.
     Parameter,

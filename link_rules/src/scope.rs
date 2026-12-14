@@ -3,8 +3,6 @@
 //! it is saved. A name is surely saved once a save outside every
 //! repetition has run. Inside one, a [`NestedScope`] saves.
 
-use std::collections::BTreeSet;
-
 use extend::ext;
 use link_grammar::LinkRelation;
 
@@ -113,15 +111,14 @@ impl<'s> Scope<'s> for RuleScope<'s> {
 pub(crate) struct ConceptScope<'s> {
     /// What the concept calls the caller's word.
     parameter: &'s str,
-    /// The names saved outside every repetition so far, the parameter
-    /// included. A `BTreeSet`, so nothing depends on hash order.
-    saved: BTreeSet<ConceptName>,
+    /// Whether `words` has been saved outside every repetition so far.
+    saves_words: bool,
 }
 
 impl<'s> ConceptScope<'s> {
-    /// A concept's scope, where `parameter` is already saved. The
-    /// parameter can't be `words` or `quantity`, which would make the
-    /// input and an output one name.
+    /// A concept's scope, which has saved nothing yet. The parameter
+    /// can't be `words` or `quantity`, which would make the input and an
+    /// output one name.
     pub(crate) fn new(parameter: Ident<'s>) -> Result<Self, SpannedError> {
         if ConceptName::output(parameter.text).is_some() {
             let kind = ErrorKind::DuplicateName(parameter.text.to_owned());
@@ -129,7 +126,7 @@ impl<'s> ConceptScope<'s> {
         }
         Ok(Self {
             parameter: parameter.text,
-            saved: BTreeSet::from([ConceptName::Parameter]),
+            saves_words: false,
         })
     }
 
@@ -156,9 +153,7 @@ impl<'s> ConceptScope<'s> {
     }
 
     /// Whether the concept is sure to save `words`.
-    pub(crate) fn saves_words(&self) -> bool {
-        self.saved.contains(&ConceptName::Words)
-    }
+    pub(crate) fn saves_words(&self) -> bool { self.saves_words }
 }
 
 impl<'s> Scope<'s> for ConceptScope<'s> {
@@ -166,7 +161,9 @@ impl<'s> Scope<'s> for ConceptScope<'s> {
 
     fn save(&mut self, name: &'s str) -> Result<ConceptName, ErrorKind> {
         let output = self.output_of(name)?;
-        self.saved.insert(output);
+        if output == ConceptName::Words {
+            self.saves_words = true;
+        }
         Ok(output)
     }
 
@@ -178,12 +175,14 @@ impl<'s> Scope<'s> for ConceptScope<'s> {
         self.output_of(name)
     }
 
+    /// The parameter, because a concept's trips start only there.
     fn saved(&self, name: &'s str) -> Result<ConceptName, ErrorKind> {
-        let known = self.name_of(name)?;
-        self.saved
-            .contains(&known)
-            .then_some(known)
-            .ok_or_else(|| ErrorKind::UnsavedName(name.to_owned()))
+        (name == self.parameter)
+            .then_some(ConceptName::Parameter)
+            .ok_or_else(|| ErrorKind::ConceptOrigin {
+                name: name.to_owned(),
+                parameter: self.parameter.to_owned(),
+            })
     }
 }
 

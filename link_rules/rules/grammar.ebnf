@@ -8,7 +8,7 @@ rule       = name "(" links ")" block "=>" relation ";" ;
 block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
 
 trip       = origin [ ":" name ] [ "->" sequence ] ;
-origin     = "^" end | "@" name ;            (* rules use ^, concepts @ *)
+origin     = "^" end | "@" name ;  (* rules use ^, concepts @parameter *)
 
 sequence   = item { "->" item } ;
 item       = atom [ ":" name ] [ quantifier ] ;  (* x:a* repeats x:a *)
@@ -41,12 +41,12 @@ digit         = "0" | ... | "9" ;
      sequence, such as `([D].L:quantity->[NN].L:quantity*)?`.
    - A block holds the trips of a rule or a concept.
    - Every trip starts at an origin, so a walk always stands on a word.
-     A rule's trips start at `^`, and a concept's at `@`. Only a save, not
-     a quantifier, may follow an origin.
+     A rule's trips start at `^`, and a concept's at `@` and its
+     parameter. Only a save, not a quantifier, may follow an origin.
    - Trips run in written order. A list of links gives priority to the
      link written first. Quantifiers are greedy.
-   - A saved name holds every word saved to it. `@name` and `concept(name)`
-     use the last one. A concept's `words` and `quantity` take all of them,
+   - A saved name holds every word saved to it. `concept(name)` uses the
+     last one. A concept's `words` and `quantity` take all of them,
      once each, in sentence order. A concept's input word is its
      parameter, which is the caller's name, so the concept can't save to
      it.
@@ -66,5 +66,5 @@ digit         = "0" | ... | "9" ;
      saved. A name other than a concept's `words` and `quantity` saved
      inside a repetition. A concept that may not save `words`, names
      anything but its parameter, `words` and `quantity`, calls its
-     parameter `words` or `quantity`, saves to its parameter, or uses
-     `^`. *)
+     parameter `words` or `quantity`, saves to its parameter, uses `^`,
+     or starts a trip at anything but its parameter. *)

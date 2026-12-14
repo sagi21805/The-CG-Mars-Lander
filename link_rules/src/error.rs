@@ -106,6 +106,17 @@ pub(crate) enum ErrorKind {
         /// The concept's parameter.
         parameter: String,
     },
+    /// A concept starts a trip from a name other than its parameter.
+    #[error(
+        "a concept's trips start at its parameter `{parameter}`, not \
+         `{name}`"
+    )]
+    ConceptOrigin {
+        /// The name as written.
+        name: String,
+        /// The concept's parameter.
+        parameter: String,
+    },
     /// A concept starts a trip from `^`, which only rules have.
     #[error("a concept has no starting link, so it can't use `^`")]
     AnchorInConcept,
