@@ -11,8 +11,8 @@ use link_grammar::LinkRelation;
 use crate::ast::File;
 use crate::error::CompileError;
 use crate::hir::{
-    ConceptCall, ConceptSlots, More, Move, Origin, Path, Repeat, Rule,
-    Slot, Step, Trip, Walk,
+    ConceptCall, ConceptSlots, Move, Origin, Path, Quantifier, Repeat,
+    Rule, Slot, Step, Trip, Walk,
 };
 use crate::link_pattern::Links;
 use crate::lower::Lowering;
@@ -84,19 +84,24 @@ impl<R: LinkRelation> Program<R> {
         self.push(Instruction::Split(id, id))
     }
 
-    /// `min` copies of the path, then a star or the optional copies.
-    ///
-    /// `x{2,3} -> x ; x ; split L1, L2 ; L1: x ; L2:`
+    /// The path, repeated as `quantifier` says. Every repetition is
+    /// greedy, so the path comes before the way past it.
     fn repeat(&mut self, Repeat { path, quantifier }: &Repeat<R, Slot>) {
-        (0..quantifier.min).for_each(|_| path.compile(self));
-        match quantifier.more {
-            More::Unlimited => self.star(path),
-            More::UpTo(count) => self.optional(path, count),
+        match quantifier {
+            Quantifier::Optional => self.optional(path),
+            Quantifier::Star => self.star(path),
+            Quantifier::Plus => self.plus(path),
         }
     }
 
-    /// `x*`, greedy, so the body comes first.
-    ///
+    /// `x? -> split L1, L2 ; L1: x ; L2:`
+    fn optional(&mut self, path: &Path<R, Slot>) {
+        let split = self.push_split();
+        path.compile(self);
+        let end = self.next_id();
+        self.patch(split, Instruction::Split(split.next(), end));
+    }
+
     /// `x* -> L1: split L2, L3 ; L2: x ; jmp L1 ; L3:`
     fn star(&mut self, path: &Path<R, Slot>) {
         let split = self.push_split();
@@ -106,22 +111,12 @@ impl<R: LinkRelation> Program<R> {
         self.patch(split, Instruction::Split(split.next(), end));
     }
 
-    /// `count` optional copies, nested as `(x (x)?)?`, so every skip goes
-    /// to the end.
-    ///
-    /// `x{0,2} -> split L1, L3 ; L1: x ; split L2, L3 ; L2: x ; L3:`
-    fn optional(&mut self, path: &Path<R, Slot>, count: u32) {
-        let splits: Vec<_> = (0..count)
-            .map(|_| {
-                let split = self.push_split();
-                path.compile(self);
-                split
-            })
-            .collect();
-        let end = self.next_id();
-        for split in splits {
-            self.patch(split, Instruction::Split(split.next(), end));
-        }
+    /// `x+ -> L1: x ; split L1, L2 ; L2:`
+    fn plus(&mut self, path: &Path<R, Slot>) {
+        let start = self.next_id();
+        path.compile(self);
+        let split = self.next_id();
+        self.push(Instruction::Split(start, split.next()));
     }
 }
 

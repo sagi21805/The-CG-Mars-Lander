@@ -11,8 +11,7 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    LinkEnd, More, Move, Origin, Path, Quantifier, Repeat, Step, Trip,
-    Walk,
+    LinkEnd, Move, Origin, Path, Quantifier, Repeat, Step, Trip, Walk,
 };
 use crate::link_pattern::{
     LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
@@ -20,7 +19,7 @@ use crate::link_pattern::{
 use crate::parse::{
     Braced, Bracketed, Parenthesized, Parse, ParseStream, Punctuated,
 };
-use crate::token::{Digits, Ident, UpperWord};
+use crate::token::{Ident, UpperWord};
 
 /// `{ concept | rule }`
 pub(crate) struct File<'s, R: LinkRelation> {
@@ -221,8 +220,8 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<Step<R>> {
 }
 
 impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
-    /// This path with the suffixes that follow it (`:name`, `?`, `*`, `+`,
-    /// `{n,m}`), applied left to right.
+    /// This path with the suffixes that follow it (`:name`, `?`, `*`,
+    /// `+`), applied left to right.
     ///
     /// `x:a*` -> `(x:a)*`, `x*:a` -> `(x*):a`
     fn with_suffixes(
@@ -244,55 +243,19 @@ impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
     }
 }
 
-/// `"?" | "*" | "+" | range`, if one comes next.
+/// `"?" | "*" | "+"`, if one comes next.
 impl<'s> Parse<'s> for Option<Quantifier> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         if input.eat::<Token![?]>() {
-            return Ok(Some(Quantifier::at_most(1)));
+            return Ok(Some(Quantifier::Optional));
         }
         if input.eat::<Token![*]>() {
-            return Ok(Some(Quantifier::at_least(0)));
+            return Ok(Some(Quantifier::Star));
         }
         if input.eat::<Token![+]>() {
-            return Ok(Some(Quantifier::at_least(1)));
+            return Ok(Some(Quantifier::Plus));
         }
-        let range = Braced::parse_optional_with(input, Quantifier::range)?;
-        Ok(range.map(|Braced(range)| range))
-    }
-}
-
-impl Quantifier {
-    /// The inside of a range, `number [ "," [ number ] ]`.
-    ///
-    /// `{2} -> 2, up to 0 more`, `{2,} -> 2 or more`,
-    /// `{1,3} -> 1, up to 2 more`
-    fn range(input: &mut ParseStream<'_>) -> Result<Self, SpannedError> {
-        let min = input.parse::<Digits>()?.number()?;
-        if !input.eat::<Token![,]>() {
-            return Ok(Self {
-                min,
-                more: More::UpTo(0),
-            });
-        }
-        let Some(max) = input.read::<Digits>() else {
-            return Ok(Self::at_least(min));
-        };
-        let more = max.number()?.checked_sub(min).ok_or_else(|| {
-            SpannedError::new(max.at, ErrorKind::EmptyRepetition)
-        })?;
-        Ok(Self {
-            min,
-            more: More::UpTo(more),
-        })
-    }
-}
-
-impl Digits<'_> {
-    /// The digits' value, which fits in 32 bits.
-    fn number(self) -> Result<u32, SpannedError> {
-        self.text.parse().map_err(|_| {
-            SpannedError::new(self.at, ErrorKind::NumberTooLarge)
-        })
+        Ok(None)
     }
 }
 

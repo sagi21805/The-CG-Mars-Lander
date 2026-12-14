@@ -20,15 +20,13 @@ end        = ".L" | ".R" ;
 
 links      = "[" link { "|" link } "]" ;    (* list order is priority *)
 link       = upper { upper } { lower | digit | "*" } [ "!" ] ;
-quantifier = "?" | "*" | "+"                      (* greedy *)
-           | "{" number [ "," [ number ] ] "}" ;
+quantifier = "?" | "*" | "+" ;               (* greedy *)
 
 relation   = relation_name "(" argument { "," argument } ")" ;
 argument   = name "(" name ")" ;             (* concept(saved_word) *)
 
 name          = lower { lower | digit | "_" } ;
 relation_name = upper { upper | lower } ;
-number        = digit { digit } ;
 lower         = "a" | ... | "z" ;
 upper         = "A" | ... | "Z" ;
 digit         = "0" | ... | "9" ;
@@ -42,9 +40,7 @@ digit         = "0" | ... | "9" ;
    - An atom is what a postfix applies to. It is a step, which starts with
      `[`, or a group, which starts with `(` and holds a sequence, such as
      `([D].L:quantity->[NN].L:quantity*)?`.
-   - A block holds the path of a rule or a concept. Inside a path, `{`
-     starts a range quantifier instead. Links and a concept's parameter
-     take no quantifier, so a `{` after them always starts a block.
+   - A block holds the trips of a rule or a concept.
    - Every trip starts at an origin, so a walk always stands on a word.
      Only saves, not quantifiers, may follow an origin.
    - Trips run in written order. A list of links gives priority to the

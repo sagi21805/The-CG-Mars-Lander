@@ -178,25 +178,6 @@ impl<'s> Token<'s> for UpperWord<'s> {
     }
 }
 
-/// Digits, such as the `3` in `{1,3}`.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Digits<'s> {
-    /// The digits, borrowed from the source.
-    pub text: &'s str,
-    /// The byte where they start.
-    pub at: usize,
-}
-
-impl<'s> Token<'s> for Digits<'s> {
-    const MISSING: ErrorKind = ErrorKind::Expected("a number");
-
-    fn lex(text: &'s str, at: usize) -> Option<(Self, usize)> {
-        let digits = leading(text, |c| c.is_ascii_digit());
-        (!digits.is_empty())
-            .then_some((Self { text: digits, at }, digits.len()))
-    }
-}
-
 /// Drops the whitespace and `//` comments that start `text`.
 pub(crate) fn after_trivia(text: &str) -> &str {
     let mut text = text.trim_start();
@@ -209,7 +190,7 @@ pub(crate) fn after_trivia(text: &str) -> &str {
 
 /// Whether some token starts `text`.
 pub(crate) fn starts_token(text: &str) -> bool {
-    text.starts_with(|c: char| c.is_ascii_alphanumeric())
+    text.starts_with(|c: char| c.is_ascii_alphabetic())
         || MARKS.iter().any(|mark| text.starts_with(mark))
 }
 

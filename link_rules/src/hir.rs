@@ -265,42 +265,15 @@ pub(crate) enum LinkEnd {
     Right,
 }
 
-/// How many times something repeats, written `?`, `*`, `+` or `{n,m}`.
-///
-/// `{1,3}` -> `min: 1, more: UpTo(2)`
+/// How many times a path repeats.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Quantifier {
-    /// The repetitions that must match.
-    pub min: u32,
-    /// The repetitions after `min` that may match.
-    pub more: More,
-}
-
-impl Quantifier {
-    /// From none to `max` times.
-    pub(crate) const fn at_most(max: u32) -> Self {
-        Self {
-            min: 0,
-            more: More::UpTo(max),
-        }
-    }
-
-    /// `min` times or more.
-    pub(crate) const fn at_least(min: u32) -> Self {
-        Self {
-            min,
-            more: More::Unlimited,
-        }
-    }
-}
-
-/// How many repetitions may follow the ones a [`Quantifier`] requires.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum More {
-    /// Any number, as in `*`, `+` and `{n,}`.
-    Unlimited,
-    /// At most this many, as in `?` and `{n,m}`.
-    UpTo(u32),
+pub(crate) enum Quantifier {
+    /// `?`, at most once.
+    Optional,
+    /// `*`, any number of times.
+    Star,
+    /// `+`, at least once.
+    Plus,
 }
 
 /// A saved name as a number, so the matcher never compares strings.
