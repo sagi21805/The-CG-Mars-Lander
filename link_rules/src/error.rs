@@ -88,10 +88,10 @@ pub(crate) enum ErrorKind {
     /// The name may be used before any word is saved to it.
     #[error("`{0}` may be used before it is saved")]
     UnsavedName(String),
-    /// A save inside a choice or a repetition, which the walk may skip.
+    /// A save inside a repetition, which the walk may skip.
     #[error(
-        "`{0}` is saved inside a choice or a repetition, where only a \
-         concept's `words` and `quantity` may be saved"
+        "`{0}` is saved inside a repetition, where only a concept's \
+         `words` and `quantity` may be saved"
     )]
     NestedSave(String),
     /// A concept saves to its parameter, which is the caller's word.

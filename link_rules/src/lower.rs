@@ -8,8 +8,7 @@ use link_grammar::LinkRelation;
 use crate::ast::{Argument, Declaration, File, ItemConcept, ItemRule};
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    Choice, ConceptCall, ConceptName, Move, Origin, Path, Repeat, Rule,
-    Trip, Walk,
+    ConceptCall, ConceptName, Move, Origin, Path, Repeat, Rule, Trip, Walk,
 };
 use crate::scope::{ConceptScope, ReadName, RuleScope, SaveName, Scope};
 use crate::token::Ident;
@@ -201,23 +200,8 @@ impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
         Ok(match self {
             Self::Step(step) => Move::Step(step.clone()),
             Self::Save(name) => Move::Save(scope.save(*name)?),
-            Self::Choice(choice) => Move::Choice(choice.lower(scope)?),
             Self::Repeat(repeat) => Move::Repeat(repeat.lower(scope)?),
         })
-    }
-}
-
-/// The alternatives lower with the scope seen from inside a choice.
-impl<'s, S: SaveName<'s>, R: LinkRelation> Lower<S>
-    for Choice<R, Ident<'s>>
-{
-    type Lowered = Choice<R, S::Name>;
-
-    fn lower(
-        &self,
-        scope: &mut S,
-    ) -> Result<Choice<R, S::Name>, SpannedError> {
-        self.0.lower(&mut scope.nested()).map(Choice)
     }
 }
 

@@ -163,8 +163,8 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
                 }
                 Instruction::Jmp(target) => at.pc = *target,
                 Instruction::Step(step) => return self.step(&at, step),
-                Instruction::Split(targets) => {
-                    return self.split(at, targets);
+                Instruction::Split(first, second) => {
+                    return self.split(at, [*first, *second]);
                 }
                 Instruction::Match => return Some(at.captures),
             }
@@ -202,21 +202,21 @@ impl<'m, 'p, 'l, L: Language> Walk<'m, 'p, 'l, L> {
         })
     }
 
-    /// Tries each target in order. A path that returns to a split with
+    /// Tries the targets in order. A path that returns to a split with
     /// nothing changed stops there, which ends every loop, because a
     /// sentence has finitely many words to save.
     fn split(
         &mut self,
         at: Position,
-        targets: &[InstructionId],
+        targets: [InstructionId; 2],
     ) -> Option<Captures> {
         if self.splits.contains(&at) {
             return None;
         }
         self.splits.push(at.clone());
         let matched = targets
-            .iter()
-            .find_map(|&pc| self.run(Position { pc, ..at.clone() }));
+            .into_iter()
+            .find_map(|pc| self.run(Position { pc, ..at.clone() }));
         self.splits.pop();
         matched
     }

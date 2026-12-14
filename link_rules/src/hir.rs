@@ -1,7 +1,7 @@
 //! The tree form of a rules file, as `regex-syntax`'s `Hir` is for a
 //! regex. Its types follow the grammar. A walk is trips, a trip is an
-//! origin and a path, and a path is moves, each a step, a save, a choice
-//! or a repetition. The parser builds walks with names. In the checked
+//! origin and a path, and a path is moves, each a step, a save or a
+//! repetition. The parser builds walks with names. In the checked
 //! form, which the compiler reads, a concept's names are
 //! [`ConceptName`]s, a rule's names are slots, and every concept a
 //! relation names is inlined into its rule.
@@ -98,8 +98,6 @@ pub(crate) enum Move<R: LinkRelation, N> {
     Step(Step<R>),
     /// Saves the current word to a name.
     Save(N),
-    /// Takes one of several paths.
-    Choice(Choice<R, N>),
     /// Takes a path again and again.
     Repeat(Repeat<R, N>),
 }
@@ -115,12 +113,6 @@ pub(crate) struct Step<R: LinkRelation> {
     /// The end of the link to land on.
     pub end: LinkEnd,
 }
-
-/// Two or more alternatives, in priority order.
-///
-/// `([D].L | [A].L)`
-#[derive(Debug)]
-pub(crate) struct Choice<R: LinkRelation, N>(pub Vec<Path<R, N>>);
 
 /// Greedy repetition.
 ///
@@ -245,20 +237,8 @@ impl<R: LinkRelation> Rename for Move<R, ConceptName> {
         match self {
             Self::Step(step) => Move::Step(step.clone()),
             Self::Save(name) => Move::Save(rename(*name)),
-            Self::Choice(choice) => Move::Choice(choice.renamed(rename)),
             Self::Repeat(repeat) => Move::Repeat(repeat.renamed(rename)),
         }
-    }
-}
-
-impl<R: LinkRelation> Rename for Choice<R, ConceptName> {
-    type Renamed = Choice<R, Slot>;
-
-    fn renamed(
-        &self,
-        rename: &impl Fn(ConceptName) -> Slot,
-    ) -> Choice<R, Slot> {
-        Choice(self.0.renamed(rename))
     }
 }
 

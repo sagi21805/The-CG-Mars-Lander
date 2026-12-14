@@ -11,8 +11,8 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    Choice, LinkEnd, More, Move, Origin, Path, Quantifier, Repeat, Step,
-    Trip, Walk,
+    LinkEnd, More, Move, Origin, Path, Quantifier, Repeat, Step, Trip,
+    Walk,
 };
 use crate::link_pattern::{
     LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
@@ -178,23 +178,6 @@ impl<'s> From<SavedOrigin<'s>> for Origin<Ident<'s>> {
     }
 }
 
-/// `sequence { "|" sequence }`. One sequence is its own path, as `(a)`
-/// is `a`, so a [`Choice`] always has two or more.
-fn choice<'s, R: LinkRelation>(
-    input: &mut ParseStream<'s>,
-) -> Result<Path<R, Ident<'s>>, SpannedError> {
-    let alternatives: Vec<_> =
-        Punctuated::<_, Token![|]>::parse_with(input, sequence)?
-            .into_iter()
-            .collect();
-    Ok(match <[_; 1]>::try_from(alternatives) {
-        Ok([sequence]) => sequence,
-        Err(alternatives) => {
-            Path(vec![Move::Choice(Choice(alternatives))])
-        }
-    })
-}
-
 /// `item { "->" item }`
 fn sequence<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
@@ -210,7 +193,8 @@ fn item<'s, R: LinkRelation>(
     atom(input)?.with_suffixes(input)
 }
 
-/// `step | group`, where a group is `"(" choice ")"`.
+/// `step | group`, where a group is `"(" sequence ")"`. A group is its
+/// own path, as `(a)` is `a`.
 fn atom<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
 ) -> Result<Path<R, Ident<'s>>, SpannedError> {
@@ -218,7 +202,7 @@ fn atom<'s, R: LinkRelation>(
         return Ok(Path(vec![Move::Step(step)]));
     }
     if let Some(Parenthesized(path)) =
-        Parenthesized::parse_optional_with(input, choice)?
+        Parenthesized::parse_optional_with(input, sequence)?
     {
         return Ok(path);
     }

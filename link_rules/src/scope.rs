@@ -1,7 +1,7 @@
 //! The names of the rule or concept being lowered, and which of them are
 //! surely saved at each point of its walk, so a name can't be used before
-//! it is saved. A name is surely saved once a save outside every choice
-//! and repetition has run. Inside one, a [`NestedScope`] saves.
+//! it is saved. A name is surely saved once a save outside every
+//! repetition has run. Inside one, a [`NestedScope`] saves.
 
 use std::collections::BTreeSet;
 
@@ -20,12 +20,12 @@ pub(crate) trait Scope<'s> {
     /// What a written name lowers to.
     type Name: Copy;
 
-    /// The name that `:name` saves to outside every choice and
-    /// repetition, after which it is surely saved.
+    /// The name that `:name` saves to outside every repetition, after
+    /// which it is surely saved.
     fn save(&mut self, name: &'s str) -> Result<Self::Name, ErrorKind>;
 
-    /// The name that `:name` saves to inside a choice or a repetition,
-    /// which doesn't make it surely saved.
+    /// The name that `:name` saves to inside a repetition, which doesn't
+    /// make it surely saved.
     fn save_nested(&self, name: &'s str) -> Result<Self::Name, ErrorKind>;
 
     /// The name that `@name` or `concept(name)` reads, which is surely
@@ -34,8 +34,7 @@ pub(crate) trait Scope<'s> {
 }
 
 /// A rule's names, each a slot. A name gets its slot when it is saved
-/// outside every choice and repetition, so every name the rule has is
-/// saved.
+/// outside every repetition, so every name the rule has is saved.
 pub(crate) struct RuleScope<'s> {
     /// Slot `i` is named `names[i]`. A concept call's slots have no name.
     names: Vec<Option<&'s str>>,
@@ -97,8 +96,7 @@ impl<'s> Scope<'s> for RuleScope<'s> {
         Ok(self.slot_of(name).unwrap_or_else(|| self.push(Some(name))))
     }
 
-    /// An error, because a rule saves only outside every choice and
-    /// repetition.
+    /// An error, because a rule saves only outside every repetition.
     fn save_nested(&self, name: &'s str) -> Result<Slot, ErrorKind> {
         Err(ErrorKind::NestedSave(name.to_owned()))
     }
@@ -113,9 +111,8 @@ impl<'s> Scope<'s> for RuleScope<'s> {
 pub(crate) struct ConceptScope<'s> {
     /// What the concept calls the caller's word.
     parameter: &'s str,
-    /// The names saved outside every choice and repetition so far, the
-    /// parameter included. A `BTreeSet`, so nothing depends on hash
-    /// order.
+    /// The names saved outside every repetition so far, the parameter
+    /// included. A `BTreeSet`, so nothing depends on hash order.
     saved: BTreeSet<ConceptName>,
 }
 
@@ -210,7 +207,7 @@ pub(crate) trait SaveName<'s> {
     /// The scope it saves to.
     type Scope: Scope<'s, Name = Self::Name>;
 
-    /// This scope, seen from inside a choice or a repetition.
+    /// This scope, seen from inside a repetition.
     fn nested(&self) -> NestedScope<'_, Self::Scope>;
 
     /// The name that `:name` saves to.
@@ -232,8 +229,8 @@ impl<'s, S: Scope<'s>> SaveName<'s> for S {
     }
 }
 
-/// A scope seen from inside a choice or a repetition, which the walk may
-/// skip. Its saves change nothing, so it only borrows the scope.
+/// A scope seen from inside a repetition, which the walk may skip. Its
+/// saves change nothing, so it only borrows the scope.
 pub(crate) struct NestedScope<'n, S>(&'n S);
 
 impl<'s, S: Scope<'s>> SaveName<'s> for NestedScope<'_, S> {

@@ -11,8 +11,8 @@ use link_grammar::LinkRelation;
 use crate::ast::File;
 use crate::error::CompileError;
 use crate::hir::{
-    Choice, ConceptCall, ConceptSlots, More, Move, Origin, Path, Repeat,
-    Rule, Slot, Step, Trip, Walk,
+    ConceptCall, ConceptSlots, More, Move, Origin, Path, Repeat, Rule,
+    Slot, Step, Trip, Walk,
 };
 use crate::link_pattern::Links;
 use crate::lower::Lowering;
@@ -78,27 +78,10 @@ impl<R: LinkRelation> Program<R> {
         self.instructions[id.index()] = instruction;
     }
 
-    /// The alternatives in priority order. Each one but the last jumps
-    /// over the rest when it is done.
-    ///
-    /// `a | b -> split L1, L2 ; L1: a ; jmp L3 ; L2: b ; L3:`
-    fn choice(&mut self, Choice(alternatives): &Choice<R, Slot>) {
-        let split = self.push(Instruction::Split(Vec::new()));
-        let mut starts = Vec::new();
-        let mut exits = Vec::new();
-        for (index, alternative) in alternatives.iter().enumerate() {
-            if index > 0 {
-                // Ends the alternative before, and is filled in below.
-                exits.push(self.push(Instruction::Jmp(split)));
-            }
-            starts.push(self.next_id());
-            alternative.compile(self);
-        }
-        let end = self.next_id();
-        self.patch(split, Instruction::Split(starts));
-        for exit in exits {
-            self.patch(exit, Instruction::Jmp(end));
-        }
+    /// Adds a `Split` whose targets `patch` fills in once they are known.
+    fn push_split(&mut self) -> InstructionId {
+        let id = self.next_id();
+        self.push(Instruction::Split(id, id))
     }
 
     /// `min` copies of the path, then a star or the optional copies.
@@ -116,11 +99,11 @@ impl<R: LinkRelation> Program<R> {
     ///
     /// `x* -> L1: split L2, L3 ; L2: x ; jmp L1 ; L3:`
     fn star(&mut self, path: &Path<R, Slot>) {
-        let split = self.push(Instruction::Split(Vec::new()));
+        let split = self.push_split();
         path.compile(self);
         self.push(Instruction::Jmp(split));
         let end = self.next_id();
-        self.patch(split, Instruction::Split(vec![split.next(), end]));
+        self.patch(split, Instruction::Split(split.next(), end));
     }
 
     /// `count` optional copies, nested as `(x (x)?)?`, so every skip goes
@@ -130,14 +113,14 @@ impl<R: LinkRelation> Program<R> {
     fn optional(&mut self, path: &Path<R, Slot>, count: u32) {
         let splits: Vec<_> = (0..count)
             .map(|_| {
-                let split = self.push(Instruction::Split(Vec::new()));
+                let split = self.push_split();
                 path.compile(self);
                 split
             })
             .collect();
         let end = self.next_id();
         for split in splits {
-            self.patch(split, Instruction::Split(vec![split.next(), end]));
+            self.patch(split, Instruction::Split(split.next(), end));
         }
     }
 }
@@ -212,7 +195,6 @@ impl<R: LinkRelation> Compile<R> for Move<R, Slot> {
             Self::Save(slot) => {
                 program.push(Instruction::Save(*slot));
             }
-            Self::Choice(choice) => program.choice(choice),
             Self::Repeat(repeat) => program.repeat(repeat),
         }
     }
@@ -244,8 +226,8 @@ pub(crate) enum Instruction<R: LinkRelation> {
     Step(Step<R>),
     /// Saves the current word.
     Save(Slot),
-    /// Tries each target, highest priority first.
-    Split(Vec<InstructionId>),
+    /// Tries the first target, then the second if it fails.
+    Split(InstructionId, InstructionId),
     /// Continues at another instruction.
     Jmp(InstructionId),
     /// The rule's walk succeeded, its concepts' walks included.
