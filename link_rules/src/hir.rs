@@ -53,10 +53,10 @@ pub(crate) struct Walk<R: LinkRelation, N> {
     pub trips: Vec<Trip<R, N>>,
 }
 
-/// A path from an origin. The names saved at the origin are the first
-/// moves of the path.
+/// A path from an origin. The name saved at the origin, if any, is the
+/// first move of the path.
 ///
-/// `^.L:subj->S.R` -> origin `^.L`, path `:subj`, `S.R`
+/// `^.L:subj->[S].R` -> origin `^.L`, path `:subj`, `[S].R`
 #[derive(Debug)]
 pub(crate) struct Trip<R: LinkRelation, N> {
     /// The word the trip starts at.

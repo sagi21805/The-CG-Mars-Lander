@@ -7,7 +7,7 @@ concept    = "concept" ":" name "(" name ")" block ;
 rule       = name "(" links ")" block "=>" relation ";" ;
 block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
 
-trip       = origin { ":" name } [ "->" sequence ] ;
+trip       = origin [ ":" name ] [ "->" sequence ] ;
 origin     = "^" end | "@" name ;            (* starting link, saved word *)
 
 sequence   = item { "->" item } ;
@@ -41,7 +41,7 @@ digit         = "0" | ... | "9" ;
      sequence, such as `([D].L:quantity->[NN].L:quantity*)?`.
    - A block holds the trips of a rule or a concept.
    - Every trip starts at an origin, so a walk always stands on a word.
-     Only saves, not quantifiers, may follow an origin.
+     Only a save, not a quantifier, may follow an origin.
    - Trips run in written order. A list of links gives priority to the
      link written first. Quantifiers are greedy.
    - A saved name holds every word saved to it. `@name` and `concept(name)`

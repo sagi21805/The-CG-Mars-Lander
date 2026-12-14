@@ -129,13 +129,13 @@ fn block<'s, R: LinkRelation, O: Parse<'s> + Into<Origin<Ident<'s>>>>(
     })
 }
 
-/// `origin { ":" name } [ "->" sequence ]`, starting at an `O`.
+/// `origin [ ":" name ] [ "->" sequence ]`, starting at an `O`.
 fn trip<'s, R: LinkRelation, O: Parse<'s> + Into<Origin<Ident<'s>>>>(
     input: &mut ParseStream<'s>,
 ) -> Result<Trip<R, Ident<'s>>, SpannedError> {
     let origin = input.parse::<O>()?.into();
     let mut path = Path(Vec::new());
-    while input.eat::<Token![:]>() {
+    if input.eat::<Token![:]>() {
         path.0.push(Move::Save(input.parse()?));
     }
     if input.eat::<Token![->]>() {
