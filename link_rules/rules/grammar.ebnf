@@ -18,7 +18,7 @@ group      = "(" sequence ")" ;
 end        = ".L" | ".R" ;
 
 links      = "[" link { "|" link } "]" ;    (* list order is priority *)
-link       = upper { upper } { lower | digit | "*" } [ "!" ] ;
+link       = upper { upper } { lower | "*" } [ "!" ] ;
 quantifier = "?" | "*" | "+" ;               (* greedy *)
 
 relation   = relation_name "(" argument { "," argument } ")" ;

@@ -151,9 +151,9 @@ impl<'s> Token<'s> for Ident<'s> {
     }
 }
 
-/// An uppercase word with its subscript and at most one `!`, such as
-/// `MVp!` or `Agent`. The parser decides whether it's a link or a
-/// relation.
+/// An uppercase word with its subscript of letters and `*`, and at most
+/// one `!`, such as `MVp!` or `Agent`. The parser decides whether it's a
+/// link or a relation.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct UpperWord<'s> {
     /// The word, borrowed from the source.
@@ -170,7 +170,7 @@ impl<'s> Token<'s> for UpperWord<'s> {
             return None;
         }
         let letters =
-            leading(text, |c| c.is_ascii_alphanumeric() || c == '*').len();
+            leading(text, |c| c.is_ascii_alphabetic() || c == '*').len();
         let length =
             letters + usize::from(text[letters..].starts_with('!'));
         let word = &text[..length];
