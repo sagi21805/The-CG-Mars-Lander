@@ -46,9 +46,14 @@ impl<R: LinkRelation> Program<R> {
             instructions: Vec::new(),
             rules: Vec::new(),
         };
-        rules.compile(&mut program);
+        program._compile(rules.as_slice());
         // An optimisation pass would go here, as `program.optimise()`.
         Ok(program)
+    }
+
+    /// Adds `input`'s instructions after the ones already there.
+    fn _compile<T: Compile<R> + ?Sized>(&mut self, input: &T) {
+        input.compile(self);
     }
 
     /// The instruction at `id`.
@@ -97,7 +102,7 @@ impl<R: LinkRelation> Program<R> {
     /// `x? -> split L1, L2 ; L1: x ; L2:`
     fn optional(&mut self, path: &Path<R, Slot>) {
         let split = self.push_split();
-        path.compile(self);
+        self._compile(path);
         let end = self.next_id();
         self.patch(split, Instruction::Split(split.next(), end));
     }
@@ -105,7 +110,7 @@ impl<R: LinkRelation> Program<R> {
     /// `x* -> L1: split L2, L3 ; L2: x ; jmp L1 ; L3:`
     fn star(&mut self, path: &Path<R, Slot>) {
         let split = self.push_split();
-        path.compile(self);
+        self._compile(path);
         self.push(Instruction::Jmp(split));
         let end = self.next_id();
         self.patch(split, Instruction::Split(split.next(), end));
@@ -114,7 +119,7 @@ impl<R: LinkRelation> Program<R> {
     /// `x+ -> L1: x ; split L1, L2 ; L2:`
     fn plus(&mut self, path: &Path<R, Slot>) {
         let start = self.next_id();
-        path.compile(self);
+        self._compile(path);
         let split = self.next_id();
         self.push(Instruction::Split(start, split.next()));
     }
@@ -131,7 +136,7 @@ pub(crate) trait Compile<R: LinkRelation> {
 
 impl<R: LinkRelation, T: Compile<R>> Compile<R> for [T] {
     fn compile(&self, program: &mut Program<R>) {
-        self.iter().for_each(|part| part.compile(program));
+        self.iter().for_each(|part| program._compile(part));
     }
 }
 
@@ -139,11 +144,11 @@ impl<R: LinkRelation, T: Compile<R>> Compile<R> for [T] {
 impl<R: LinkRelation> Compile<R> for Rule<R> {
     fn compile(&self, program: &mut Program<R>) {
         let start = program.next_id();
-        self.walk.compile(program);
+        program._compile(&self.walk);
         self.relation
             .arguments()
             .into_iter()
-            .for_each(|call| call.compile(program));
+            .for_each(|call| program._compile(call));
         program.push(Instruction::Match);
         program.rules.push(RuleEntry {
             anchor: self.anchor.clone(),
@@ -157,13 +162,13 @@ impl<R: LinkRelation> Compile<R> for Rule<R> {
 /// The concept's walk. The rule's `Output` reads its slots.
 impl<R: LinkRelation> Compile<R> for ConceptCall<R> {
     fn compile(&self, program: &mut Program<R>) {
-        self.walk.compile(program);
+        program._compile(&self.walk);
     }
 }
 
 impl<R: LinkRelation> Compile<R> for Walk<R, Slot> {
     fn compile(&self, program: &mut Program<R>) {
-        self.trips.compile(program);
+        program._compile(self.trips.as_slice());
     }
 }
 
@@ -171,13 +176,13 @@ impl<R: LinkRelation> Compile<R> for Walk<R, Slot> {
 impl<R: LinkRelation> Compile<R> for Trip<R, Slot> {
     fn compile(&self, program: &mut Program<R>) {
         program.push(Instruction::Origin(self.origin));
-        self.path.compile(program);
+        program._compile(&self.path);
     }
 }
 
 impl<R: LinkRelation> Compile<R> for Path<R, Slot> {
     fn compile(&self, program: &mut Program<R>) {
-        self.0.compile(program);
+        program._compile(self.0.as_slice());
     }
 }
 
