@@ -313,6 +313,8 @@ impl<'l, L: Language> LinkageGraph<'l, L> {
             linkage.words().map(WordNode::new).collect();
         // In linkage order, so each word's links stay in linkage order.
         for (id, link) in links.iter().enumerate() {
+            // If the word is on the link left side, then it has a
+            // connection to a word on it's right and viceversa
             words[link.left.0].right.push(LinkId(id));
             words[link.right.0].left.push(LinkId(id));
         }
