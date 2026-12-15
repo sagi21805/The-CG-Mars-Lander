@@ -77,7 +77,7 @@ impl<'l, L: Language> Matcher<'l, L> {
         step.links.0.iter().flat_map(move |pattern| {
             self.links_from(word, from)
                 .filter(move |link| pattern.matches(link.label))
-                .map(move |link| step.end.word(link))
+                .map(move |link| link.word(step.end))
         })
     }
 
@@ -126,7 +126,7 @@ impl<'l, L: Language> Matcher<'l, L> {
         // the first word is a placeholder.
         let start = Position {
             pc: rule.start,
-            word: LinkEnd::Left.word(link),
+            word: link.word(LinkEnd::Left),
             captures: Captures::new(rule.slots),
         };
         let captures = Walk::new(self, link).run(start)?;
@@ -212,7 +212,7 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         captures: &Captures,
     ) -> WordIndex {
         match origin {
-            Origin::Anchor(end) => end.word(self.anchor),
+            Origin::Anchor(end) => self.anchor.word(end),
             Origin::Saved(slot) => captures
                 .last(slot)
                 .expect("lowering checked that the name is saved"),
@@ -320,6 +320,16 @@ struct LinkWords<R: LinkRelation> {
     right: WordIndex,
 }
 
+impl<R: LinkRelation> LinkWords<R> {
+    /// The word at `end`.
+    fn word(&self, end: LinkEnd) -> WordIndex {
+        match end {
+            LinkEnd::Left => self.left,
+            LinkEnd::Right => self.right,
+        }
+    }
+}
+
 /// The label and the two word positions.
 impl<L: Language> From<&Link<'_, L>> for LinkWords<L::Relation> {
     fn from(link: &Link<'_, L>) -> Self {
@@ -349,7 +359,7 @@ impl WordLinks {
         link_words: &[LinkWords<R>],
         end: LinkEnd,
     ) -> Self {
-        let word_at = |&LinkId(id): &LinkId| end.word(&link_words[id]);
+        let word_at = |&LinkId(id): &LinkId| link_words[id].word(end);
         let mut links: Vec<_> =
             (0..link_words.len()).map(LinkId).collect();
         // Stable, so a word's links stay in linkage order.
@@ -382,14 +392,6 @@ impl LinkEnd {
         match self {
             Self::Left => Self::Right,
             Self::Right => Self::Left,
-        }
-    }
-
-    /// The word at this end of `link`.
-    fn word<R: LinkRelation>(self, link: &LinkWords<R>) -> WordIndex {
-        match self {
-            Self::Left => link.left,
-            Self::Right => link.right,
         }
     }
 }
