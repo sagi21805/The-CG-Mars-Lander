@@ -32,7 +32,7 @@ struct Matcher<'l, L: Language> {
     /// The words by position, because a `Word`'s index is private.
     words: Vec<Word<'l, L>>,
     /// Each link's label and words, by [`LinkId`], in linkage order.
-    link_words: Vec<LinkWords<L::Relation>>,
+    links: Vec<LinkNode<L::Relation>>,
     /// The links at each word's left end.
     left_links: WordLinks,
     /// The links at each word's right end.
@@ -46,22 +46,22 @@ impl<'l, L: Language> Matcher<'l, L> {
         linkage: &'l Linkage<'l, L>,
     ) -> Self {
         let words: Vec<_> = linkage.words().collect();
-        let link_words: Vec<_> =
-            linkage.links().map(|link| LinkWords::from(&link)).collect();
+        let links: Vec<_> =
+            linkage.links().map(|link| LinkNode::from(&link)).collect();
         Self {
             program,
             left_links: WordLinks::new(
                 words.len(),
-                &link_words,
+                &links,
                 LinkSide::Left,
             ),
             right_links: WordLinks::new(
                 words.len(),
-                &link_words,
+                &links,
                 LinkSide::Right,
             ),
             words,
-            link_words,
+            links,
         }
     }
 
@@ -86,7 +86,7 @@ impl<'l, L: Language> Matcher<'l, L> {
         &self,
         word: WordIndex,
         end: LinkSide,
-    ) -> impl Iterator<Item = &LinkWords<L::Relation>> {
+    ) -> impl Iterator<Item = &LinkNode<L::Relation>> {
         let word_links = match end {
             LinkSide::Left => &self.left_links,
             LinkSide::Right => &self.right_links,
@@ -94,7 +94,7 @@ impl<'l, L: Language> Matcher<'l, L> {
         word_links
             .of(word)
             .iter()
-            .map(|&LinkId(id)| &self.link_words[id])
+            .map(|&LinkId(id)| &self.links[id])
     }
 
     /// The word at `index`.
@@ -108,7 +108,7 @@ impl<'l, L: Language> Matcher<'l, L> {
             .rules
             .iter()
             .flat_map(|rule| {
-                self.link_words
+                self.links
                     .iter()
                     .filter(|link| rule.anchor.matches(link.label))
                     .filter_map(|link| self.rule_relation(rule, link))
@@ -120,7 +120,7 @@ impl<'l, L: Language> Matcher<'l, L> {
     fn rule_relation(
         &self,
         rule: &RuleEntry<L::Relation>,
-        link: &LinkWords<L::Relation>,
+        link: &LinkNode<L::Relation>,
     ) -> Option<FoundRelation<'l, L>> {
         // A rule's walk is trips, and every trip begins at an origin, so
         // the first word is a placeholder.
@@ -163,7 +163,7 @@ struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'l, L>,
     /// The starting link, for `^.L` and `^.R`.
-    anchor: &'m LinkWords<L::Relation>,
+    anchor: &'m LinkNode<L::Relation>,
     /// The splits on the current path, for the cycle guard.
     splits: Vec<Position>,
 }
@@ -172,7 +172,7 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
     /// A walk over `matcher`'s linkage from `anchor`.
     fn new(
         matcher: &'m Matcher<'l, L>,
-        anchor: &'m LinkWords<L::Relation>,
+        anchor: &'m LinkNode<L::Relation>,
     ) -> Self {
         Self {
             matcher,
@@ -311,7 +311,7 @@ struct Capture {
 
 /// A link's label and the words at its ends, read once from the linkage.
 #[derive(Debug, Clone, Copy)]
-struct LinkWords<R: LinkRelation> {
+struct LinkNode<R: LinkRelation> {
     /// The link's label, such as `MVp`.
     label: LinkLabel<R>,
     /// The word at the left end.
@@ -320,7 +320,7 @@ struct LinkWords<R: LinkRelation> {
     right: WordIndex,
 }
 
-impl<R: LinkRelation> LinkWords<R> {
+impl<R: LinkRelation> LinkNode<R> {
     /// The word on `side`.
     fn word(&self, side: LinkSide) -> WordIndex {
         match side {
@@ -331,7 +331,7 @@ impl<R: LinkRelation> LinkWords<R> {
 }
 
 /// The label and the two word positions.
-impl<L: Language> From<&Link<'_, L>> for LinkWords<L::Relation> {
+impl<L: Language> From<&Link<'_, L>> for LinkNode<L::Relation> {
     fn from(link: &Link<'_, L>) -> Self {
         Self {
             label: link.label(),
@@ -353,15 +353,15 @@ struct WordLinks {
 }
 
 impl WordLinks {
-    /// The links of `link_words` at `end` of each of `word_count` words.
+    /// The links of `link_nodes` at `end` of each of `word_count` words.
     fn new<R: LinkRelation>(
         word_count: usize,
-        link_words: &[LinkWords<R>],
+        link_nodes: &[LinkNode<R>],
         end: LinkSide,
     ) -> Self {
-        let word_at = |&LinkId(id): &LinkId| link_words[id].word(end);
+        let word_at = |&LinkId(id): &LinkId| link_nodes[id].word(end);
         let mut links: Vec<_> =
-            (0..link_words.len()).map(LinkId).collect();
+            (0..link_nodes.len()).map(LinkId).collect();
         // Stable, so a word's links stay in linkage order.
         links.sort_by_key(word_at);
         let offsets = (0..=word_count)
