@@ -8,14 +8,14 @@ rule       = name "(" links ")" block "=>" relation ";" ;
 block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
 
 trip       = origin [ ":" name ] [ "->" sequence ] ;
-origin     = "^" end | "@" name ;  (* rules use ^, concepts @parameter *)
+origin     = "^" side | "@" name ;  (* rules use ^, concepts @parameter *)
 
 sequence   = item { "->" item } ;
 item       = atom [ ":" name ] [ quantifier ] ;  (* x:a* repeats x:a *)
 atom       = step | group ;
-step       = links end ;
+step       = links side ;
 group      = "(" sequence ")" ;
-end        = ".L" | ".R" ;
+side       = ".L" | ".R" ;
 
 links      = "[" link { "|" link } "]" ;    (* list order is priority *)
 link       = upper { upper } { lower | "*" } [ "!" ] ;

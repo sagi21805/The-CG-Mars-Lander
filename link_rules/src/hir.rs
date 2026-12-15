@@ -68,8 +68,8 @@ pub(crate) struct Trip<R: LinkRelation, N> {
 /// Where a trip starts.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Origin<N> {
-    /// An end of the starting link. Only rules have one.
-    Anchor(LinkEnd),
+    /// A side of the starting link. Only rules have one.
+    Anchor(LinkSide),
     /// The latest word saved to a name. Only concepts have one, at their
     /// parameter.
     Saved(N),
@@ -104,15 +104,15 @@ pub(crate) enum Move<R: LinkRelation, N> {
 }
 
 /// Follows a link that matches one of `links` from the current word, and
-/// lands on its `end`. The links are tried in list order.
+/// lands on its `side`. The links are tried in list order.
 ///
 /// `[G | AN].L`
 #[derive(Debug, Clone)]
 pub(crate) struct Step<R: LinkRelation> {
     /// The labels the link may match, in priority order.
     pub links: Links<R>,
-    /// The end of the link to land on.
-    pub end: LinkEnd,
+    /// The side of the link to land on.
+    pub side: LinkSide,
 }
 
 /// Greedy repetition.
@@ -213,7 +213,7 @@ impl Rename for Origin<ConceptParameters> {
         rename: &impl Fn(ConceptParameters) -> Slot,
     ) -> Origin<Slot> {
         match *self {
-            Self::Anchor(end) => Origin::Anchor(end),
+            Self::Anchor(side) => Origin::Anchor(side),
             Self::Saved(name) => Origin::Saved(rename(name)),
         }
     }
@@ -259,9 +259,9 @@ impl<R: LinkRelation> Rename for Repeat<R, ConceptParameters> {
     }
 }
 
-/// Which end of a link a step lands on.
+/// Which side of a link a step lands on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LinkEnd {
+pub(crate) enum LinkSide {
     /// `.L`, the link's left word.
     Left,
     /// `.R`, the link's right word.

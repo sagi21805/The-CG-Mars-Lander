@@ -169,7 +169,7 @@ impl<'s, S: Scope<'s>> Lower<S> for Origin<Ident<'s>> {
         scope: &mut S,
     ) -> Result<Origin<S::Name>, SpannedError> {
         match *self {
-            Self::Anchor(end) => Ok(Origin::Anchor(end)),
+            Self::Anchor(side) => Ok(Origin::Anchor(side)),
             Self::Saved(name) => scope.read_name(name).map(Origin::Saved),
         }
     }

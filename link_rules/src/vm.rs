@@ -10,7 +10,7 @@ use link_grammar::{
     Language, Link, LinkLabel, LinkRelation, Linkage, Word,
 };
 
-use crate::hir::{ConceptSlots, LinkEnd, Origin, Slot, Step};
+use crate::hir::{ConceptSlots, LinkSide, Origin, Slot, Step};
 use crate::nfa::{Instruction, InstructionId, Program, RuleEntry};
 
 impl<R: LinkRelation> Program<R> {
@@ -53,12 +53,12 @@ impl<'l, L: Language> Matcher<'l, L> {
             left_links: WordLinks::new(
                 words.len(),
                 &link_words,
-                LinkEnd::Left,
+                LinkSide::Left,
             ),
             right_links: WordLinks::new(
                 words.len(),
                 &link_words,
-                LinkEnd::Right,
+                LinkSide::Right,
             ),
             words,
             link_words,
@@ -73,11 +73,11 @@ impl<'l, L: Language> Matcher<'l, L> {
         word: WordIndex,
         step: &Step<L::Relation>,
     ) -> impl Iterator<Item = WordIndex> {
-        let from = step.end.opposite();
+        let from = step.side.opposite();
         step.links.0.iter().flat_map(move |pattern| {
             self.links_from(word, from)
                 .filter(move |link| pattern.matches(link.label))
-                .map(move |link| link.word(step.end))
+                .map(move |link| link.word(step.side))
         })
     }
 
@@ -85,11 +85,11 @@ impl<'l, L: Language> Matcher<'l, L> {
     fn links_from(
         &self,
         word: WordIndex,
-        end: LinkEnd,
+        end: LinkSide,
     ) -> impl Iterator<Item = &LinkWords<L::Relation>> {
         let word_links = match end {
-            LinkEnd::Left => &self.left_links,
-            LinkEnd::Right => &self.right_links,
+            LinkSide::Left => &self.left_links,
+            LinkSide::Right => &self.right_links,
         };
         word_links
             .of(word)
@@ -126,7 +126,7 @@ impl<'l, L: Language> Matcher<'l, L> {
         // the first word is a placeholder.
         let start = Position {
             pc: rule.start,
-            word: link.word(LinkEnd::Left),
+            word: link.word(LinkSide::Left),
             captures: Captures::new(rule.slots),
         };
         let captures = Walk::new(self, link).run(start)?;
@@ -212,7 +212,7 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         captures: &Captures,
     ) -> WordIndex {
         match origin {
-            Origin::Anchor(end) => self.anchor.word(end),
+            Origin::Anchor(side) => self.anchor.word(side),
             Origin::Saved(slot) => captures
                 .last(slot)
                 .expect("lowering checked that the name is saved"),
@@ -321,11 +321,11 @@ struct LinkWords<R: LinkRelation> {
 }
 
 impl<R: LinkRelation> LinkWords<R> {
-    /// The word at `end`.
-    fn word(&self, end: LinkEnd) -> WordIndex {
-        match end {
-            LinkEnd::Left => self.left,
-            LinkEnd::Right => self.right,
+    /// The word on `side`.
+    fn word(&self, side: LinkSide) -> WordIndex {
+        match side {
+            LinkSide::Left => self.left,
+            LinkSide::Right => self.right,
         }
     }
 }
@@ -357,7 +357,7 @@ impl WordLinks {
     fn new<R: LinkRelation>(
         word_count: usize,
         link_words: &[LinkWords<R>],
-        end: LinkEnd,
+        end: LinkSide,
     ) -> Self {
         let word_at = |&LinkId(id): &LinkId| link_words[id].word(end);
         let mut links: Vec<_> =
@@ -386,7 +386,7 @@ struct LinkId(usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct WordIndex(usize);
 
-impl LinkEnd {
+impl LinkSide {
     /// The other end.
     fn opposite(self) -> Self {
         match self {

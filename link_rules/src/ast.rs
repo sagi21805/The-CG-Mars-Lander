@@ -11,7 +11,7 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    LinkEnd, Move, Origin, Path, Quantifier, Repeat, Step, Trip, Walk,
+    LinkSide, Move, Origin, Path, Quantifier, Repeat, Step, Trip, Walk,
 };
 use crate::link_pattern::{
     LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
@@ -144,9 +144,9 @@ fn trip<'s, R: LinkRelation, O: Parse<'s> + Into<Origin<Ident<'s>>>>(
     Ok(Trip { origin, path })
 }
 
-/// `"^" end`, the only origin a rule has, because it reads saved words
+/// `"^" side`, the only origin a rule has, because it reads saved words
 /// only through the concepts its relation calls.
-struct AnchorOrigin(LinkEnd);
+struct AnchorOrigin(LinkSide);
 
 impl<'s> Parse<'s> for AnchorOrigin {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
@@ -156,7 +156,9 @@ impl<'s> Parse<'s> for AnchorOrigin {
 }
 
 impl From<AnchorOrigin> for Origin<Ident<'_>> {
-    fn from(AnchorOrigin(end): AnchorOrigin) -> Self { Self::Anchor(end) }
+    fn from(AnchorOrigin(side): AnchorOrigin) -> Self {
+        Self::Anchor(side)
+    }
 }
 
 /// `"@" name`, the only origin a concept has, because it has no starting
@@ -210,14 +212,14 @@ fn atom<'s, R: LinkRelation>(
     Err(input.error(ErrorKind::Expected("`[` or `(`")))
 }
 
-/// `links end`, if a `[` comes next.
+/// `links side`, if a `[` comes next.
 impl<'s, R: LinkRelation> Parse<'s> for Option<Step<R>> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         let Some(links) = input.parse()? else {
             return Ok(None);
         };
-        let end = input.parse()?;
-        Ok(Some(Step { links, end }))
+        let side = input.parse()?;
+        Ok(Some(Step { links, side }))
     }
 }
 
@@ -260,7 +262,7 @@ impl<'s> Parse<'s> for Option<Quantifier> {
 }
 
 /// `".L" | ".R"`
-impl<'s> Parse<'s> for LinkEnd {
+impl<'s> Parse<'s> for LinkSide {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         if input.eat::<Token![.L]>() {
             return Ok(Self::Left);
