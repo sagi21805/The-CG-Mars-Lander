@@ -29,14 +29,10 @@ impl<R: LinkRelation> Program<R> {
 struct Matcher<'l, L: Language> {
     /// The compiled rules.
     program: &'static Program<L::Relation>,
-    /// The words by position, because a `Word`'s index is private.
-    words: Vec<Word<'l, L>>,
+    /// Each word and the links on each side of it, by [`WordIndex`].
+    words: Vec<WordNode<'l, L>>,
     /// Each link's label and words, by [`LinkId`], in linkage order.
     links: Vec<LinkNode<L::Relation>>,
-    /// The links at each word's left end.
-    left_links: WordLinks,
-    /// The links at each word's right end.
-    right_links: WordLinks,
 }
 
 impl<'l, L: Language> Matcher<'l, L> {
@@ -45,61 +41,42 @@ impl<'l, L: Language> Matcher<'l, L> {
         program: &'static Program<L::Relation>,
         linkage: &'l Linkage<'l, L>,
     ) -> Self {
-        let words: Vec<_> = linkage.words().collect();
         let links: Vec<_> =
             linkage.links().map(|link| LinkNode::from(&link)).collect();
+        let mut words: Vec<_> =
+            linkage.words().map(WordNode::new).collect();
+        // In linkage order, so each word's links stay in linkage order.
+        for (id, link) in links.iter().enumerate() {
+            words[link.left.0].right.push(LinkId(id));
+            words[link.right.0].left.push(LinkId(id));
+        }
         Self {
             program,
-            left_links: WordLinks::new(
-                words.len(),
-                &links,
-                LinkSide::Left,
-            ),
-            right_links: WordLinks::new(
-                words.len(),
-                &links,
-                LinkSide::Right,
-            ),
             words,
             links,
         }
     }
 
     /// The words that `step` reaches from `word`, by its patterns in
-    /// list order, then in linkage order. Landing on the right end means
-    /// that `word` is the left end.
+    /// list order, then in linkage order.
     fn reached(
         &self,
-        word: WordIndex,
+        WordIndex(word): WordIndex,
         step: &Step<L::Relation>,
     ) -> impl Iterator<Item = WordIndex> {
-        let from = step.side.opposite();
         step.links.0.iter().flat_map(move |pattern| {
-            self.links_from(word, from)
+            self.words[word]
+                .links(step.side)
+                .iter()
+                .map(|&LinkId(id)| &self.links[id])
                 .filter(move |link| pattern.matches(link.label))
                 .map(move |link| link.word(step.side))
         })
     }
 
-    /// The links whose `end` is `word`, in linkage order.
-    fn links_from(
-        &self,
-        word: WordIndex,
-        end: LinkSide,
-    ) -> impl Iterator<Item = &LinkNode<L::Relation>> {
-        let word_links = match end {
-            LinkSide::Left => &self.left_links,
-            LinkSide::Right => &self.right_links,
-        };
-        word_links
-            .of(word)
-            .iter()
-            .map(|&LinkId(id)| &self.links[id])
-    }
-
     /// The word at `index`.
     fn word(&self, WordIndex(index): WordIndex) -> Word<'l, L> {
-        self.words[index]
+        self.words[index].word
     }
 
     /// Every rule tried from every link its anchor accepts.
@@ -309,14 +286,15 @@ struct Capture {
     last: Option<WordIndex>,
 }
 
-/// A link's label and the words at its ends, read once from the linkage.
+/// A link's label and the words on each side of it, read once from the
+/// linkage.
 #[derive(Debug, Clone, Copy)]
 struct LinkNode<R: LinkRelation> {
     /// The link's label, such as `MVp`.
     label: LinkLabel<R>,
-    /// The word at the left end.
+    /// The word on the link's left.
     left: WordIndex,
-    /// The word at the right end.
+    /// The word on the link's right.
     right: WordIndex,
 }
 
@@ -341,40 +319,32 @@ impl<L: Language> From<&Link<'_, L>> for LinkNode<L::Relation> {
     }
 }
 
-/// The links at one end of each word, each word's links stored together
-/// in linkage order.
-#[derive(Debug)]
-struct WordLinks {
-    /// Every link, grouped by word.
-    links: Vec<LinkId>,
-    /// Where each word's group starts in `links`. One longer than the
-    /// word count, so the last word's group ends at `offsets[count]`.
-    offsets: Vec<usize>,
+/// A word and the links on each side of it.
+struct WordNode<'l, L: Language> {
+    /// The word itself.
+    word: Word<'l, L>,
+    /// The links to the word's left, in linkage order.
+    left: Vec<LinkId>,
+    /// The links to the word's right, in linkage order.
+    right: Vec<LinkId>,
 }
 
-impl WordLinks {
-    /// The links of `link_nodes` at `end` of each of `word_count` words.
-    fn new<R: LinkRelation>(
-        word_count: usize,
-        link_nodes: &[LinkNode<R>],
-        end: LinkSide,
-    ) -> Self {
-        let word_at = |&LinkId(id): &LinkId| link_nodes[id].word(end);
-        let mut links: Vec<_> =
-            (0..link_nodes.len()).map(LinkId).collect();
-        // Stable, so a word's links stay in linkage order.
-        links.sort_by_key(word_at);
-        let offsets = (0..=word_count)
-            .map(|word| {
-                links.partition_point(|id| word_at(id) < WordIndex(word))
-            })
-            .collect();
-        Self { links, offsets }
+impl<'l, L: Language> WordNode<'l, L> {
+    /// `word`, with no links yet.
+    fn new(word: Word<'l, L>) -> Self {
+        Self {
+            word,
+            left: Vec::new(),
+            right: Vec::new(),
+        }
     }
 
-    /// The links at `word`, in linkage order.
-    fn of(&self, WordIndex(word): WordIndex) -> &[LinkId] {
-        &self.links[self.offsets[word]..self.offsets[word + 1]]
+    /// The links on `side` of the word, in linkage order.
+    fn links(&self, side: LinkSide) -> &[LinkId] {
+        match side {
+            LinkSide::Left => &self.left,
+            LinkSide::Right => &self.right,
+        }
     }
 }
 
@@ -385,13 +355,3 @@ struct LinkId(usize);
 /// A word's position in the linkage, as a link names its ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct WordIndex(usize);
-
-impl LinkSide {
-    /// The other end.
-    fn opposite(self) -> Self {
-        match self {
-            Self::Left => Self::Right,
-            Self::Right => Self::Left,
-        }
-    }
-}
