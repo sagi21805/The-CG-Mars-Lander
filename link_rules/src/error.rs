@@ -88,6 +88,15 @@ pub(crate) enum ErrorKind {
          `words` and `quantity` may be saved"
     )]
     NestedSave(String),
+    /// A repetition that can pass without a step, so it may never end.
+    #[error("a repeated path must take a step every time it runs")]
+    RepeatWithoutStep,
+    /// A repetition that steps both ways, so it may return to its word.
+    #[error(
+        "a repeated path steps to one side, but this one steps `.L` and \
+         `.R`"
+    )]
+    RepeatBothSides,
     /// A concept saves to its parameter, which is the caller's word.
     #[error("`{0}` is the caller's word, so the concept can't save to it")]
     ParameterSave(String),

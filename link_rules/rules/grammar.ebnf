@@ -64,7 +64,9 @@ digit         = "0" | ... | "9" ;
      its declaration. Two declarations with one name. A wrong argument
      count. A rule that uses `@`. A name used on a path before it is
      saved. A name other than a concept's `words` and `quantity` saved
-     inside a repetition. A concept that may not save `words`, names
+     inside a repetition. A `*` or `+` whose path can pass without a
+     step, or whose steps go both `.L` and `.R`, because either may
+     never end. A concept that may not save `words`, names
      anything but its parameter, `words` and `quantity`, calls its
      parameter `words` or `quantity`, saves to its parameter, uses `^`,
      or starts a trip at anything but its parameter. *)

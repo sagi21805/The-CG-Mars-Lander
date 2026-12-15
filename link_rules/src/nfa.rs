@@ -216,8 +216,9 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
 
 /// One instruction of the program.
 ///
-/// Every loop passes through a `Split`, because the matcher's cycle guard
-/// sits there. A pass that rewrites the program must keep this.
+/// Every loop takes a step, and all its steps land on one side, so each
+/// pass moves the walk to a new word and every walk ends. A pass that
+/// rewrites the program must keep this.
 #[derive(Debug)]
 pub(crate) enum Instruction<R: LinkRelation> {
     /// Goes to a word without following a link.

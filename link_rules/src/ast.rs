@@ -235,9 +235,26 @@ impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
         if input.eat::<Token![:]>() {
             self.0.push(Move::Save(input.parse()?));
         }
-        let Some(quantifier) = input.parse()? else {
+        let at = input.next_at();
+        let Some(quantifier) = input.parse::<Option<Quantifier>>()? else {
             return Ok(self);
         };
+        if quantifier.loops() {
+            if self.may_stay() {
+                return Err(SpannedError::new(
+                    at,
+                    ErrorKind::RepeatWithoutStep,
+                ));
+            }
+            if self.steps_to(LinkSide::Left)
+                && self.steps_to(LinkSide::Right)
+            {
+                return Err(SpannedError::new(
+                    at,
+                    ErrorKind::RepeatBothSides,
+                ));
+            }
+        }
         Ok(Path(vec![Move::Repeat(Repeat {
             path: self,
             quantifier,

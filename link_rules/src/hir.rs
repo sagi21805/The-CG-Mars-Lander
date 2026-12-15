@@ -79,6 +79,27 @@ pub(crate) enum Origin<N> {
 #[derive(Debug)]
 pub(crate) struct Path<R: LinkRelation, N>(pub Vec<Move<R, N>>);
 
+impl<R: LinkRelation, N> Path<R, N> {
+    /// Whether the path can finish without taking a step.
+    pub(crate) fn may_stay(&self) -> bool {
+        self.0.iter().all(|step| match step {
+            Move::Step(_) => false,
+            Move::Save(_) => true,
+            Move::Repeat(repeat) => repeat.may_stay(),
+        })
+    }
+
+    /// Whether some step of the path, repeated ones included, lands on
+    /// `side`.
+    pub(crate) fn steps_to(&self, side: LinkSide) -> bool {
+        self.0.iter().any(|step| match step {
+            Move::Step(step) => step.side == side,
+            Move::Save(_) => false,
+            Move::Repeat(repeat) => repeat.path.steps_to(side),
+        })
+    }
+}
+
 impl<R: LinkRelation, N> IntoIterator for Path<R, N> {
     type IntoIter = std::vec::IntoIter<Move<R, N>>;
     type Item = Move<R, N>;
@@ -124,6 +145,16 @@ pub(crate) struct Repeat<R: LinkRelation, N> {
     pub path: Path<R, N>,
     /// How many times.
     pub quantifier: Quantifier,
+}
+
+impl<R: LinkRelation, N> Repeat<R, N> {
+    /// Whether the repetition can finish without taking a step.
+    fn may_stay(&self) -> bool {
+        match self.quantifier {
+            Quantifier::Optional | Quantifier::Star => true,
+            Quantifier::Plus => self.path.may_stay(),
+        }
+    }
 }
 
 /// What a concept's walk names, its input and its outputs. A call
@@ -277,6 +308,17 @@ pub(crate) enum Quantifier {
     Star,
     /// `+`, at least once.
     Plus,
+}
+
+impl Quantifier {
+    /// Whether the path may run more than once. `?` runs at most once,
+    /// so its path can't loop.
+    pub(crate) fn loops(self) -> bool {
+        match self {
+            Self::Optional => false,
+            Self::Star | Self::Plus => true,
+        }
+    }
 }
 
 /// A saved name as a number, so the matcher never compares strings.
