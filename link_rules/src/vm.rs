@@ -31,8 +31,12 @@ struct Matcher<'l, L: Language> {
     program: &'static Program<L::Relation>,
     /// The words by position, because a `Word`'s index is private.
     words: Vec<Word<'l, L>>,
-    /// Each link's label and words, in linkage order.
+    /// Each link's label and words, by [`LinkId`], in linkage order.
     link_words: Vec<LinkWords<L::Relation>>,
+    /// The links at each word's left end.
+    left_links: WordLinks,
+    /// The links at each word's right end.
+    right_links: WordLinks,
 }
 
 impl<'l, L: Language> Matcher<'l, L> {
@@ -41,13 +45,23 @@ impl<'l, L: Language> Matcher<'l, L> {
         program: &'static Program<L::Relation>,
         linkage: &'l Linkage<'l, L>,
     ) -> Self {
+        let words: Vec<_> = linkage.words().collect();
+        let link_words: Vec<_> =
+            linkage.links().map(|link| LinkWords::from(&link)).collect();
         Self {
             program,
-            words: linkage.words().collect(),
-            link_words: linkage
-                .links()
-                .map(|link| LinkWords::from(&link))
-                .collect(),
+            left_links: WordLinks::new(
+                words.len(),
+                &link_words,
+                LinkEnd::Left,
+            ),
+            right_links: WordLinks::new(
+                words.len(),
+                &link_words,
+                LinkEnd::Right,
+            ),
+            words,
+            link_words,
         }
     }
 
@@ -61,13 +75,26 @@ impl<'l, L: Language> Matcher<'l, L> {
     ) -> impl Iterator<Item = WordIndex> {
         let from = step.end.opposite();
         step.links.0.iter().flat_map(move |pattern| {
-            self.link_words
-                .iter()
-                .filter(move |link| {
-                    from.word(link) == word && pattern.matches(link.label)
-                })
+            self.links_from(word, from)
+                .filter(move |link| pattern.matches(link.label))
                 .map(move |link| step.end.word(link))
         })
+    }
+
+    /// The links whose `end` is `word`, in linkage order.
+    fn links_from(
+        &self,
+        word: WordIndex,
+        end: LinkEnd,
+    ) -> impl Iterator<Item = &LinkWords<L::Relation>> {
+        let word_links = match end {
+            LinkEnd::Left => &self.left_links,
+            LinkEnd::Right => &self.right_links,
+        };
+        word_links
+            .of(word)
+            .iter()
+            .map(|&LinkId(id)| &self.link_words[id])
     }
 
     /// The word at `index`.
@@ -303,6 +330,47 @@ impl<L: Language> From<&Link<'_, L>> for LinkWords<L::Relation> {
         }
     }
 }
+
+/// The links at one end of each word, each word's links stored together
+/// in linkage order.
+#[derive(Debug)]
+struct WordLinks {
+    /// Every link, grouped by word.
+    links: Vec<LinkId>,
+    /// Where each word's group starts in `links`. One longer than the
+    /// word count, so the last word's group ends at `offsets[count]`.
+    offsets: Vec<usize>,
+}
+
+impl WordLinks {
+    /// The links of `link_words` at `end` of each of `word_count` words.
+    fn new<R: LinkRelation>(
+        word_count: usize,
+        link_words: &[LinkWords<R>],
+        end: LinkEnd,
+    ) -> Self {
+        let word_at = |&LinkId(id): &LinkId| end.word(&link_words[id]);
+        let mut links: Vec<_> =
+            (0..link_words.len()).map(LinkId).collect();
+        // Stable, so a word's links stay in linkage order.
+        links.sort_by_key(word_at);
+        let offsets = (0..=word_count)
+            .map(|word| {
+                links.partition_point(|id| word_at(id) < WordIndex(word))
+            })
+            .collect();
+        Self { links, offsets }
+    }
+
+    /// The links at `word`, in linkage order.
+    fn of(&self, WordIndex(word): WordIndex) -> &[LinkId] {
+        &self.links[self.offsets[word]..self.offsets[word + 1]]
+    }
+}
+
+/// A link's position in the linkage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LinkId(usize);
 
 /// A word's position in the linkage, as a link names its ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
