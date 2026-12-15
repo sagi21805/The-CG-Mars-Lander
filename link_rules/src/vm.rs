@@ -126,8 +126,9 @@ struct Walk<'m, 'l, L: Language> {
     matcher: &'m Matcher<'l, L>,
     /// The starting link, for `^.L` and `^.R`.
     anchor: &'m LinkNode<L::Relation>,
-    /// The splits on the current path, for the cycle guard.
-    splits: Vec<Position>,
+    /// Every way back, oldest first. The newest is tried first, which
+    /// keeps the search depth-first.
+    backtrack: Vec<Backtrack>,
 }
 
 impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
@@ -139,13 +140,13 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         Self {
             matcher,
             anchor,
-            splits: Vec::new(),
+            backtrack: Vec::new(),
         }
     }
 
     /// What the first match from `at` saved, trying alternatives in
     /// priority order.
-    fn run(&mut self, mut at: Position) -> Option<Captures> {
+    fn run(mut self, mut at: Position) -> Option<Captures> {
         let program = self.matcher.program;
         loop {
             match program.instruction(at.pc) {
@@ -158,9 +159,26 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                     at.pc = at.pc.next();
                 }
                 Instruction::Jmp(target) => at.pc = *target,
-                Instruction::Step(step) => return self.step(&at, step),
+                Instruction::Step(step) => {
+                    self.backtrack.push(Backtrack::NextWord {
+                        pc: at.pc.next(),
+                        words: self
+                            .matcher
+                            .reached(at.word, step)
+                            .collect::<Vec<_>>()
+                            .into_iter(),
+                        captures: at.captures,
+                    });
+                    at = self.back()?;
+                }
                 Instruction::Split(first, second) => {
-                    return self.split(at, [*first, *second]);
+                    self.backtrack.push(Backtrack::SecondTarget(
+                        Position {
+                            pc: *second,
+                            ..at.clone()
+                        },
+                    ));
+                    at.pc = *first;
                 }
                 Instruction::Match => return Some(at.captures),
             }
@@ -181,45 +199,53 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         }
     }
 
-    /// Follows each link from `at` that `step` reaches, in the order
-    /// [`Matcher::reached`] gives.
-    fn step(
-        &mut self,
-        at: &Position,
-        step: &Step<L::Relation>,
-    ) -> Option<Captures> {
-        let matcher = self.matcher;
-        matcher.reached(at.word, step).find_map(|word| {
-            self.run(Position {
-                pc: at.pc.next(),
-                word,
-                captures: at.captures.clone(),
-            })
-        })
-    }
-
-    /// Tries the targets in order. A path that returns to a split with
-    /// nothing changed stops there, which ends every loop, because a
-    /// sentence has finitely many words to save.
-    fn split(
-        &mut self,
-        at: Position,
-        targets: [InstructionId; 2],
-    ) -> Option<Captures> {
-        if self.splits.contains(&at) {
-            return None;
+    /// The next path to try, or `None` once every path failed.
+    fn back(&mut self) -> Option<Position> {
+        loop {
+            match self.backtrack.pop()? {
+                Backtrack::NextWord {
+                    pc,
+                    mut words,
+                    captures,
+                } => {
+                    let Some(word) = words.next() else {
+                        continue;
+                    };
+                    let at = Position {
+                        pc,
+                        word,
+                        captures: captures.clone(),
+                    };
+                    self.backtrack.push(Backtrack::NextWord {
+                        pc,
+                        words,
+                        captures,
+                    });
+                    return Some(at);
+                }
+                Backtrack::SecondTarget(at) => return Some(at),
+            }
         }
-        self.splits.push(at.clone());
-        let matched = targets
-            .into_iter()
-            .find_map(|pc| self.run(Position { pc, ..at.clone() }));
-        self.splits.pop();
-        matched
     }
 }
 
+/// What the walk tries when the current path fails.
+enum Backtrack {
+    /// The words a step reaches that haven't been tried yet.
+    NextWord {
+        /// The instruction after the step.
+        pc: InstructionId,
+        /// The words left, in the order [`Matcher::reached`] gives.
+        words: std::vec::IntoIter<WordIndex>,
+        /// What the path saved before the step. Each word gets a copy.
+        captures: Captures,
+    },
+    /// A split's second target.
+    SecondTarget(Position),
+}
+
 /// Where one path of the walk stands.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 struct Position {
     /// The next instruction to run.
     pc: InstructionId,
@@ -230,7 +256,7 @@ struct Position {
 }
 
 /// Every name of one rule along one path.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 struct Captures(
     /// One capture per name, indexed by [`Slot`].
     Vec<Capture>,
@@ -260,10 +286,9 @@ impl Captures {
     }
 }
 
-/// What one name holds. A set, not a list, because a sentence has
-/// finitely many words, which bounds the captures and lets the cycle guard
-/// end every walk.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// What one name holds. A set, so each word is held once, in sentence
+/// order.
+#[derive(Debug, Clone, Default)]
 struct Capture {
     /// Every word saved to the name, in sentence order.
     words: BTreeSet<WordIndex>,
