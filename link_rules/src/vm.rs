@@ -29,10 +29,8 @@ impl<R: LinkRelation> Program<R> {
 struct Matcher<'l, L: Language> {
     /// The compiled rules.
     program: &'static Program<L::Relation>,
-    /// Each word and the links on each side of it, by [`WordIndex`].
-    words: Vec<WordNode<'l, L>>,
-    /// Each link's label and words, by [`LinkId`], in linkage order.
-    links: Vec<LinkNode<L::Relation>>,
+    /// The linkage's words and links.
+    graph: LinkageGraph<'l, L>,
 }
 
 impl<'l, L: Language> Matcher<'l, L> {
@@ -41,19 +39,9 @@ impl<'l, L: Language> Matcher<'l, L> {
         program: &'static Program<L::Relation>,
         linkage: &'l Linkage<'l, L>,
     ) -> Self {
-        let links: Vec<_> =
-            linkage.links().map(|link| LinkNode::from(&link)).collect();
-        let mut words: Vec<_> =
-            linkage.words().map(WordNode::new).collect();
-        // In linkage order, so each word's links stay in linkage order.
-        for (id, link) in links.iter().enumerate() {
-            words[link.left.0].right.push(LinkId(id));
-            words[link.right.0].left.push(LinkId(id));
-        }
         Self {
             program,
-            words,
-            links,
+            graph: LinkageGraph::new(linkage),
         }
     }
 
@@ -61,22 +49,15 @@ impl<'l, L: Language> Matcher<'l, L> {
     /// list order, then in linkage order.
     fn reached(
         &self,
-        WordIndex(word): WordIndex,
+        word: WordIndex,
         step: &Step<L::Relation>,
     ) -> impl Iterator<Item = WordIndex> {
         step.links.0.iter().flat_map(move |pattern| {
-            self.words[word]
-                .links(step.side)
-                .iter()
-                .map(|&LinkId(id)| &self.links[id])
+            self.graph
+                .links_beside(word, step.side)
                 .filter(move |link| pattern.matches(link.label))
                 .map(move |link| link.word(step.side))
         })
-    }
-
-    /// The word at `index`.
-    fn word(&self, WordIndex(index): WordIndex) -> Word<'l, L> {
-        self.words[index].word
     }
 
     /// Every rule tried from every link its anchor accepts.
@@ -85,7 +66,8 @@ impl<'l, L: Language> Matcher<'l, L> {
             .rules
             .iter()
             .flat_map(|rule| {
-                self.links
+                self.graph
+                    .links
                     .iter()
                     .filter(|link| rule.anchor.matches(link.label))
                     .filter_map(|link| self.rule_relation(rule, link))
@@ -131,7 +113,10 @@ impl<'l, L: Language> Matcher<'l, L> {
         captures: &Captures,
         slot: Slot,
     ) -> Vec<Word<'l, L>> {
-        captures.words(slot).map(|index| self.word(index)).collect()
+        captures
+            .words(slot)
+            .map(|index| self.graph.word(index).word)
+            .collect()
     }
 }
 
@@ -284,6 +269,49 @@ struct Capture {
     words: BTreeSet<WordIndex>,
     /// The latest word saved.
     last: Option<WordIndex>,
+}
+
+/// The linkage's words and links, each pointing at the other.
+struct LinkageGraph<'l, L: Language> {
+    /// Each word and the links on each side of it, by [`WordIndex`].
+    words: Vec<WordNode<'l, L>>,
+    /// Each link's label and words, by [`LinkId`], in linkage order.
+    links: Vec<LinkNode<L::Relation>>,
+}
+
+impl<'l, L: Language> LinkageGraph<'l, L> {
+    /// `linkage`'s words and links.
+    fn new(linkage: &'l Linkage<'l, L>) -> Self {
+        let links: Vec<_> =
+            linkage.links().map(|link| LinkNode::from(&link)).collect();
+        let mut words: Vec<_> =
+            linkage.words().map(WordNode::new).collect();
+        // In linkage order, so each word's links stay in linkage order.
+        for (id, link) in links.iter().enumerate() {
+            words[link.left.0].right.push(LinkId(id));
+            words[link.right.0].left.push(LinkId(id));
+        }
+        Self { words, links }
+    }
+
+    /// The word at `index`.
+    fn word(&self, WordIndex(index): WordIndex) -> &WordNode<'l, L> {
+        &self.words[index]
+    }
+
+    /// The link at `id`.
+    fn link(&self, LinkId(id): LinkId) -> &LinkNode<L::Relation> {
+        &self.links[id]
+    }
+
+    /// The links on `side` of `word`, in linkage order.
+    fn links_beside(
+        &self,
+        word: WordIndex,
+        side: LinkSide,
+    ) -> impl Iterator<Item = &LinkNode<L::Relation>> {
+        self.word(word).links(side).iter().map(|&id| self.link(id))
+    }
 }
 
 /// A link's label and the words on each side of it, read once from the
