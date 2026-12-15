@@ -6,7 +6,9 @@
 use std::collections::BTreeSet;
 
 use conceptual_graphs::{Concept, Context, FoundRelation};
-use link_grammar::{Language, Link, LinkRelation, Linkage, Word};
+use link_grammar::{
+    Language, Link, LinkLabel, LinkRelation, Linkage, Word,
+};
 
 use crate::hir::{ConceptSlots, LinkEnd, Origin, Slot, Step};
 use crate::nfa::{Instruction, InstructionId, Program, RuleEntry};
@@ -27,10 +29,10 @@ impl<R: LinkRelation> Program<R> {
 struct Matcher<'l, L: Language> {
     /// The compiled rules.
     program: &'static Program<L::Relation>,
-    /// The linkage's links, collected once because every step scans them.
-    links: Vec<Link<'l, L>>,
     /// The words by position, because a `Word`'s index is private.
     words: Vec<Word<'l, L>>,
+    /// Each link's label and words, in linkage order.
+    link_words: Vec<LinkWords<L::Relation>>,
 }
 
 impl<'l, L: Language> Matcher<'l, L> {
@@ -41,8 +43,11 @@ impl<'l, L: Language> Matcher<'l, L> {
     ) -> Self {
         Self {
             program,
-            links: linkage.links().collect(),
             words: linkage.words().collect(),
+            link_words: linkage
+                .links()
+                .map(|link| LinkWords::from(&link))
+                .collect(),
         }
     }
 
@@ -56,11 +61,10 @@ impl<'l, L: Language> Matcher<'l, L> {
     ) -> impl Iterator<Item = WordIndex> {
         let from = step.end.opposite();
         step.links.0.iter().flat_map(move |pattern| {
-            self.links
+            self.link_words
                 .iter()
                 .filter(move |link| {
-                    from.word(link) == word
-                        && pattern.matches(link.label())
+                    from.word(link) == word && pattern.matches(link.label)
                 })
                 .map(move |link| step.end.word(link))
         })
@@ -77,10 +81,10 @@ impl<'l, L: Language> Matcher<'l, L> {
             .rules
             .iter()
             .flat_map(|rule| {
-                self.links
+                self.link_words
                     .iter()
-                    .filter(|link| rule.anchor.matches(link.label()))
-                    .filter_map(|link| self.rule_relation(rule, *link))
+                    .filter(|link| rule.anchor.matches(link.label))
+                    .filter_map(|link| self.rule_relation(rule, link))
             })
             .collect()
     }
@@ -89,13 +93,13 @@ impl<'l, L: Language> Matcher<'l, L> {
     fn rule_relation(
         &self,
         rule: &RuleEntry<L::Relation>,
-        link: Link<'l, L>,
+        link: &LinkWords<L::Relation>,
     ) -> Option<FoundRelation<'l, L>> {
         // A rule's walk is trips, and every trip begins at an origin, so
         // the first word is a placeholder.
         let start = Position {
             pc: rule.start,
-            word: LinkEnd::Left.word(&link),
+            word: LinkEnd::Left.word(link),
             captures: Captures::new(rule.slots),
         };
         let captures = Walk::new(self, link).run(start)?;
@@ -132,14 +136,17 @@ struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'l, L>,
     /// The starting link, for `^.L` and `^.R`.
-    anchor: Link<'l, L>,
+    anchor: &'m LinkWords<L::Relation>,
     /// The splits on the current path, for the cycle guard.
     splits: Vec<Position>,
 }
 
 impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
     /// A walk over `matcher`'s linkage from `anchor`.
-    fn new(matcher: &'m Matcher<'l, L>, anchor: Link<'l, L>) -> Self {
+    fn new(
+        matcher: &'m Matcher<'l, L>,
+        anchor: &'m LinkWords<L::Relation>,
+    ) -> Self {
         Self {
             matcher,
             anchor,
@@ -178,7 +185,7 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         captures: &Captures,
     ) -> WordIndex {
         match origin {
-            Origin::Anchor(end) => end.word(&self.anchor),
+            Origin::Anchor(end) => end.word(self.anchor),
             Origin::Saved(slot) => captures
                 .last(slot)
                 .expect("lowering checked that the name is saved"),
@@ -275,6 +282,28 @@ struct Capture {
     last: Option<WordIndex>,
 }
 
+/// A link's label and the words at its ends, read once from the linkage.
+#[derive(Debug, Clone, Copy)]
+struct LinkWords<R: LinkRelation> {
+    /// The link's label, such as `MVp`.
+    label: LinkLabel<R>,
+    /// The word at the left end.
+    left: WordIndex,
+    /// The word at the right end.
+    right: WordIndex,
+}
+
+/// The label and the two word positions.
+impl<L: Language> From<&Link<'_, L>> for LinkWords<L::Relation> {
+    fn from(link: &Link<'_, L>) -> Self {
+        Self {
+            label: link.label(),
+            left: WordIndex(link.left),
+            right: WordIndex(link.right),
+        }
+    }
+}
+
 /// A word's position in the linkage, as a link names its ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct WordIndex(usize);
@@ -289,10 +318,10 @@ impl LinkEnd {
     }
 
     /// The word at this end of `link`.
-    fn word<L: Language>(self, link: &Link<'_, L>) -> WordIndex {
+    fn word<R: LinkRelation>(self, link: &LinkWords<R>) -> WordIndex {
         match self {
-            Self::Left => WordIndex(link.left),
-            Self::Right => WordIndex(link.right),
+            Self::Left => link.left,
+            Self::Right => link.right,
         }
     }
 }
