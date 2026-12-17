@@ -10,7 +10,7 @@ use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
     ConceptCall, ConceptParameters, ConceptSlots, Rename, Slot, Walk,
 };
-use crate::token::Ident;
+use crate::syntax::Ident;
 
 /// The names of a rule or a concept being lowered, and which of them are
 /// surely saved.

@@ -2,11 +2,11 @@
 
 use std::marker::PhantomData;
 
-use crate::error::{ErrorKind, SpannedError};
-use crate::token::{
+use super::token::{
     CloseBrace, CloseBracket, CloseParen, OpenBrace, OpenBracket,
     OpenParen, Token, after_trivia, starts_token,
 };
+use crate::error::{ErrorKind, SpannedError};
 
 /// A piece of syntax that reads itself from a stream.
 pub(crate) trait Parse<'s>: Sized {

@@ -8,7 +8,6 @@
 use conceptual_graphs::ConceptualRelation;
 use link_grammar::LinkRelation;
 
-use crate::ast::File;
 use crate::error::CompileError;
 use crate::hir::{
     ConceptCall, ConceptSlots, Move, Origin, Path, Quantifier, Repeat,
@@ -16,7 +15,8 @@ use crate::hir::{
 };
 use crate::link_pattern::Links;
 use crate::lower::Lowering;
-use crate::parse::ParseStream;
+use crate::syntax::File;
+use crate::syntax::ParseStream;
 
 /// A language's rules, compiled into one program.
 ///

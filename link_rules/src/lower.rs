@@ -5,14 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use link_grammar::LinkRelation;
 
-use crate::ast::{Argument, Declaration, File, ItemConcept, ItemRule};
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
     ConceptCall, ConceptParameters, Move, Origin, Path, Repeat, Rule,
     Trip, Walk,
 };
 use crate::scope::{ConceptScope, PathScope, ReadName, RuleScope, Scope};
-use crate::token::Ident;
+use crate::syntax::Ident;
+use crate::syntax::{Argument, Declaration, File, ItemConcept, ItemRule};
 
 /// What the declarations lowered so far have introduced.
 pub(crate) struct Lowering<'s, R: LinkRelation> {

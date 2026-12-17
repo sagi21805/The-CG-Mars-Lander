@@ -89,46 +89,46 @@ keywords! {
 /// Delimiters can't be written alone in a macro, so they go by name.
 macro_rules! Token {
     (=>) => {
-        $crate::token::FatArrow
+        $crate::syntax::token::FatArrow
     };
     (->) => {
-        $crate::token::Arrow
+        $crate::syntax::token::Arrow
     };
     (.L) => {
-        $crate::token::DotLeft
+        $crate::syntax::token::DotLeft
     };
     (.R) => {
-        $crate::token::DotRight
+        $crate::syntax::token::DotRight
     };
     (:) => {
-        $crate::token::Colon
+        $crate::syntax::token::Colon
     };
     (;) => {
-        $crate::token::Semicolon
+        $crate::syntax::token::Semicolon
     };
     (,) => {
-        $crate::token::Comma
+        $crate::syntax::token::Comma
     };
     (|) => {
-        $crate::token::Pipe
+        $crate::syntax::token::Pipe
     };
     (^) => {
-        $crate::token::Caret
+        $crate::syntax::token::Caret
     };
     (@) => {
-        $crate::token::At
+        $crate::syntax::token::At
     };
     (?) => {
-        $crate::token::Question
+        $crate::syntax::token::Question
     };
     (*) => {
-        $crate::token::Star
+        $crate::syntax::token::Star
     };
     (+) => {
-        $crate::token::Plus
+        $crate::syntax::token::Plus
     };
     (concept) => {
-        $crate::token::Concept
+        $crate::syntax::token::Concept
     };
 }
 
