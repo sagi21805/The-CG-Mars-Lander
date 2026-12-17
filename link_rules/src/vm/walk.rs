@@ -7,17 +7,16 @@ use crate::compiler::{Instruction, InstructionId};
 use crate::hir::{Origin, Slot};
 use link_grammar::Language;
 
-/// One walk from one starting link. It keeps its own call stack. A choice
-/// calls the positions it leads to, one at a time, and a path that fails
-/// returns to the newest choice. The rest of the rule runs inside the
-/// call, so a match ends the walk without returning.
+/// One walk from one starting link, as a stack of untried positions. A
+/// choice puts aside the positions it doesn't take, and a path that fails
+/// takes the newest one instead.
 pub(super) struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'l, L>,
     /// The starting link, for `^.L` and `^.R`.
     anchor: &'m LinkNode<L::Relation>,
-    /// The choices that led to the current path, oldest first.
-    frames: Vec<Frame>,
+    /// The positions not tried yet. The next one to try is last.
+    untried: Vec<Untried>,
     /// What the current path has saved.
     captures: Captures,
 }
@@ -31,7 +30,7 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         Self {
             matcher,
             anchor,
-            frames: Vec::new(),
+            untried: Vec::new(),
             captures: Captures::default(),
         }
     }
@@ -53,18 +52,19 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                 Instruction::Jmp(target) => at.pc = *target,
                 Instruction::Step(step) => {
                     let pc = at.pc.next();
-                    let positions = self
-                        .matcher
-                        .reached(at.word, step)
-                        .map(|word| Position { pc, word })
-                        .collect();
-                    at = self.call(positions)?;
+                    let matcher = self.matcher;
+                    // Reversed, so the first word reached is tried first.
+                    self.put_aside(
+                        matcher
+                            .reached(at.word, step)
+                            .rev()
+                            .map(|word| Position { pc, word }),
+                    );
+                    at = self.backtrack()?;
                 }
                 Instruction::Split(first, second) => {
-                    let positions = [*first, *second]
-                        .map(|pc| Position { pc, ..at })
-                        .to_vec();
-                    at = self.call(positions)?;
+                    self.put_aside([Position { pc: *second, ..at }]);
+                    at.pc = *first;
                 }
                 Instruction::Match => return Some(self.captures),
             }
@@ -82,31 +82,33 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         }
     }
 
-    /// Calls the first of `positions`. With none, the path fails, and the
-    /// newest choice that has a position left calls that one instead.
-    /// `None` once every choice failed.
-    fn call(&mut self, positions: Vec<Position>) -> Option<Position> {
-        self.frames.push(Frame {
-            untried: positions.into_iter(),
-            saves: self.captures.count(),
-        });
-        loop {
-            let frame = self.frames.last_mut()?;
-            if let Some(at) = frame.untried.next() {
-                self.captures.keep_first(frame.saves);
-                return Some(at);
-            }
-            self.frames.pop();
-        }
+    /// Puts `positions` on the stack, so the last one is tried next.
+    fn put_aside(
+        &mut self,
+        positions: impl IntoIterator<Item = Position>,
+    ) {
+        let captures = self.captures.count();
+        self.untried.extend(
+            positions.into_iter().map(|at| Untried { at, captures }),
+        );
+    }
+
+    /// The newest untried position, with the captures cut back to its
+    /// path. `None` once every position failed.
+    fn backtrack(&mut self) -> Option<Position> {
+        let Untried { at, captures } = self.untried.pop()?;
+        self.captures.keep_first(captures);
+        Some(at)
     }
 }
 
-/// A choice between positions, waiting for the one it called to fail.
-struct Frame {
-    /// The positions not tried yet, in priority order.
-    untried: std::vec::IntoIter<Position>,
+/// A position put aside at a choice, with how many saves its path had.
+#[derive(Debug, Clone, Copy)]
+struct Untried {
+    /// Where the path continues.
+    at: Position,
     /// How many saves the path had made before the choice.
-    saves: usize,
+    captures: usize,
 }
 
 /// Where one path of the walk stands.

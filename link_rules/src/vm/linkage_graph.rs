@@ -50,7 +50,7 @@ impl<'l, L: Language> LinkageGraph<'l, L> {
         &self,
         word: WordIndex,
         side: LinkSide,
-    ) -> impl Iterator<Item = &LinkNode<L::Relation>> {
+    ) -> impl DoubleEndedIterator<Item = &LinkNode<L::Relation>> {
         self.word(word).links(side).iter().map(|&id| self.link(id))
     }
 }

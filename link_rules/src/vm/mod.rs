@@ -43,7 +43,7 @@ impl<'l, L: Language> Matcher<'l, L> {
         &self,
         word: WordIndex,
         step: &Step<L::Relation>,
-    ) -> impl Iterator<Item = WordIndex> {
+    ) -> impl DoubleEndedIterator<Item = WordIndex> {
         step.links.0.iter().flat_map(move |pattern| {
             self.graph
                 .links_beside(word, step.side)
