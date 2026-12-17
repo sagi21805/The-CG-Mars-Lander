@@ -4,12 +4,14 @@
 //! An instruction runs, then the next one does, unless it is a `Split`,
 //! a `Jmp` or an end.
 
-use link_grammar::LinkRelation;
+use conceptual_graphs::FoundRelation;
+use link_grammar::{Language, LinkRelation, Linkage};
 
 use crate::compiler::{Compile, Instruction, InstructionId, RuleEntry};
 use crate::error::CompileError;
 use crate::lower::Lowering;
 use crate::syntax::{File, ParseStream};
+use crate::vm::Matcher;
 
 /// A language's rules, compiled into one program.
 ///
@@ -74,5 +76,15 @@ impl<R: LinkRelation> Program<R> {
         instruction: Instruction<R>,
     ) {
         self.instructions[id.index()] = instruction;
+    }
+
+    /// The relations the rules find in `linkage`, grouped by rule in file
+    /// order, then in link order. A starting link gives the rule's
+    /// relation when the rule's walk matches from it.
+    pub fn relations<'l, L: Language<Relation = R>>(
+        &'static self,
+        linkage: &'l Linkage<'l, L>,
+    ) -> Vec<FoundRelation<'l, L>> {
+        Matcher::new(self, linkage).relations()
     }
 }
