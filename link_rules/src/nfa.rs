@@ -153,7 +153,6 @@ impl<R: LinkRelation> Compile<R> for Rule<R> {
         program.rules.push(RuleEntry {
             anchor: self.anchor.clone(),
             start,
-            slots: self.slots,
             output: self.relation.as_ref().map(|call| call.slots),
         });
     }
@@ -207,8 +206,6 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
     pub anchor: Links<R>,
     /// The first instruction.
     pub start: InstructionId,
-    /// How many names the rule saves, to size the captures.
-    pub slots: u16,
     /// The relation the rule builds once its walk matches, with where
     /// each field's concept left its words.
     pub output: ConceptualRelation<ConceptSlots>,

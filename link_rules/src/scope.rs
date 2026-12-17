@@ -56,12 +56,6 @@ impl<'s> RuleScope<'s> {
         Slot::new(self.names.len() - 1)
     }
 
-    /// How many slots the rule uses, its concepts' included.
-    pub(crate) fn slots(&self) -> u16 {
-        u16::try_from(self.names.len())
-            .expect("`new_slot` gave every slot a `u16` index")
-    }
-
     /// A call of the concept whose walk is `concept`, from the word saved
     /// to `word`. The concept's parameter becomes `word`, and its `words`
     /// and `quantity` get new slots after the rule's.

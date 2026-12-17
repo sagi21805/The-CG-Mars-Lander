@@ -86,7 +86,6 @@ impl<'l, L: Language> Matcher<'l, L> {
         let start = Position {
             pc: rule.start,
             word: link.word(LinkSide::Left),
-            captures: Captures::new(rule.slots),
         };
         let captures = Walk::new(self, link).run(start)?;
         Some(rule.output.map(|slots| self.concept(slots, &captures)))
@@ -115,20 +114,25 @@ impl<'l, L: Language> Matcher<'l, L> {
     ) -> Vec<Word<'l, L>> {
         captures
             .words(slot)
+            .into_iter()
             .map(|index| self.graph.word(index).word)
             .collect()
     }
 }
 
-/// One walk from one starting link.
+/// One walk from one starting link. It keeps its own call stack. A choice
+/// calls the positions it leads to, one at a time, and a path that fails
+/// returns to the newest choice. The rest of the rule runs inside the
+/// call, so a match ends the walk without returning.
 struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'l, L>,
     /// The starting link, for `^.L` and `^.R`.
     anchor: &'m LinkNode<L::Relation>,
-    /// Every way back, oldest first. The newest is tried first, which
-    /// keeps the search depth-first.
-    backtrack: Vec<Backtrack>,
+    /// The choices that led to the current path, oldest first.
+    frames: Vec<Frame>,
+    /// What the current path has saved.
+    captures: Captures,
 }
 
 impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
@@ -140,7 +144,8 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         Self {
             matcher,
             anchor,
-            backtrack: Vec::new(),
+            frames: Vec::new(),
+            captures: Captures::default(),
         }
     }
 
@@ -151,149 +156,122 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         loop {
             match program.instruction(at.pc) {
                 Instruction::Origin(origin) => {
-                    at.word = self.origin_word(*origin, &at.captures);
+                    at.word = self.origin_word(*origin);
                     at.pc = at.pc.next();
                 }
                 Instruction::Save(slot) => {
-                    at.captures.save(*slot, at.word);
+                    self.captures.save(*slot, at.word);
                     at.pc = at.pc.next();
                 }
                 Instruction::Jmp(target) => at.pc = *target,
                 Instruction::Step(step) => {
-                    self.backtrack.push(Backtrack::NextWord {
-                        pc: at.pc.next(),
-                        words: self
-                            .matcher
-                            .reached(at.word, step)
-                            .collect::<Vec<_>>()
-                            .into_iter(),
-                        captures: at.captures,
-                    });
-                    at = self.back()?;
+                    let pc = at.pc.next();
+                    let positions = self
+                        .matcher
+                        .reached(at.word, step)
+                        .map(|word| Position { pc, word })
+                        .collect();
+                    at = self.call(positions)?;
                 }
                 Instruction::Split(first, second) => {
-                    self.backtrack.push(Backtrack::SecondTarget(
-                        Position {
-                            pc: *second,
-                            ..at.clone()
-                        },
-                    ));
-                    at.pc = *first;
+                    let positions = [*first, *second]
+                        .map(|pc| Position { pc, ..at })
+                        .to_vec();
+                    at = self.call(positions)?;
                 }
-                Instruction::Match => return Some(at.captures),
+                Instruction::Match => return Some(self.captures),
             }
         }
     }
 
     /// The word `origin` goes to.
-    fn origin_word(
-        &self,
-        origin: Origin<Slot>,
-        captures: &Captures,
-    ) -> WordIndex {
+    fn origin_word(&self, origin: Origin<Slot>) -> WordIndex {
         match origin {
             Origin::Anchor(side) => self.anchor.word(side),
-            Origin::Saved(slot) => captures
+            Origin::Saved(slot) => self
+                .captures
                 .last(slot)
                 .expect("lowering checked that the name is saved"),
         }
     }
 
-    /// The next path to try, or `None` once every path failed.
-    fn back(&mut self) -> Option<Position> {
+    /// Calls the first of `positions`. With none, the path fails, and the
+    /// newest choice that has a position left calls that one instead.
+    /// `None` once every choice failed.
+    fn call(&mut self, positions: Vec<Position>) -> Option<Position> {
+        self.frames.push(Frame {
+            untried: positions.into_iter(),
+            saves: self.captures.count(),
+        });
         loop {
-            match self.backtrack.pop()? {
-                Backtrack::NextWord {
-                    pc,
-                    mut words,
-                    captures,
-                } => {
-                    let Some(word) = words.next() else {
-                        continue;
-                    };
-                    let at = Position {
-                        pc,
-                        word,
-                        captures: captures.clone(),
-                    };
-                    self.backtrack.push(Backtrack::NextWord {
-                        pc,
-                        words,
-                        captures,
-                    });
-                    return Some(at);
-                }
-                Backtrack::SecondTarget(at) => return Some(at),
+            let frame = self.frames.last_mut()?;
+            if let Some(at) = frame.untried.next() {
+                self.captures.keep_first(frame.saves);
+                return Some(at);
             }
+            self.frames.pop();
         }
     }
 }
 
-/// What the walk tries when the current path fails.
-enum Backtrack {
-    /// The words a step reaches that haven't been tried yet.
-    NextWord {
-        /// The instruction after the step.
-        pc: InstructionId,
-        /// The words left, in the order [`Matcher::reached`] gives.
-        words: std::vec::IntoIter<WordIndex>,
-        /// What the path saved before the step. Each word gets a copy.
-        captures: Captures,
-    },
-    /// A split's second target.
-    SecondTarget(Position),
+/// A choice between positions, waiting for the one it called to fail.
+struct Frame {
+    /// The positions not tried yet, in priority order.
+    untried: std::vec::IntoIter<Position>,
+    /// How many saves the path had made before the choice.
+    saves: usize,
 }
 
 /// Where one path of the walk stands.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 struct Position {
     /// The next instruction to run.
     pc: InstructionId,
     /// The current word.
     word: WordIndex,
-    /// What this path has saved.
-    captures: Captures,
 }
 
-/// Every name of one rule along one path.
-#[derive(Debug, Clone)]
-struct Captures(
-    /// One capture per name, indexed by [`Slot`].
-    Vec<Capture>,
-);
+/// Every save along the current path, in the order they were made.
+#[derive(Debug, Default)]
+struct Captures(Vec<Save>);
 
 impl Captures {
-    /// `slots` names with nothing saved.
-    fn new(slots: u16) -> Self {
-        Self(vec![Capture::default(); usize::from(slots)])
-    }
-
     /// Saves `word` to `slot`.
     fn save(&mut self, slot: Slot, word: WordIndex) {
-        let capture = &mut self.0[slot.index()];
-        capture.words.insert(word);
-        capture.last = Some(word);
+        self.0.push(Save { slot, word });
     }
+
+    /// How many saves the path has made.
+    fn count(&self) -> usize { self.0.len() }
+
+    /// Drops every save after the first `count`.
+    fn keep_first(&mut self, count: usize) { self.0.truncate(count); }
 
     /// The latest word saved to `slot`, for `@name`.
     fn last(&self, slot: Slot) -> Option<WordIndex> {
-        self.0[slot.index()].last
+        self.0
+            .iter()
+            .rfind(|save| save.slot == slot)
+            .map(|save| save.word)
     }
 
     /// Every word saved to `slot`, once each, in sentence order.
-    fn words(&self, slot: Slot) -> impl Iterator<Item = WordIndex> {
-        self.0[slot.index()].words.iter().copied()
+    fn words(&self, slot: Slot) -> BTreeSet<WordIndex> {
+        self.0
+            .iter()
+            .filter(|save| save.slot == slot)
+            .map(|save| save.word)
+            .collect()
     }
 }
 
-/// What one name holds. A set, so each word is held once, in sentence
-/// order.
-#[derive(Debug, Clone, Default)]
-struct Capture {
-    /// Every word saved to the name, in sentence order.
-    words: BTreeSet<WordIndex>,
-    /// The latest word saved.
-    last: Option<WordIndex>,
+/// One word saved to one name.
+#[derive(Debug)]
+struct Save {
+    /// The name.
+    slot: Slot,
+    /// The word.
+    word: WordIndex,
 }
 
 /// The linkage's words and links, each pointing at the other.

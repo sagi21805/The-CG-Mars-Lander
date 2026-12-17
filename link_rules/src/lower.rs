@@ -89,7 +89,6 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
             anchor: item.anchor,
             walk,
             relation,
-            slots: scope.slots(),
         })
     }
 

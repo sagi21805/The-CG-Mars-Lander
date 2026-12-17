@@ -21,9 +21,6 @@ pub(crate) struct Rule<R: LinkRelation> {
     /// The relation, with the concept of each field, walked after `walk`
     /// in field order.
     pub relation: ConceptualRelation<ConceptCall<R>>,
-    /// How many slots the rule uses, its concepts' included, to size its
-    /// captures.
-    pub slots: u16,
 }
 
 /// A concept inlined into a rule, with the slots its walk saves to.
@@ -333,7 +330,4 @@ impl Slot {
                 .expect("a rule saves fewer than 65536 names"),
         )
     }
-
-    /// The position among the captures.
-    pub(crate) fn index(self) -> usize { usize::from(self.0) }
 }
