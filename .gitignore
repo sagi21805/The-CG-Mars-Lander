@@ -1,4 +1,5 @@
 **/target
 *.lock
 graphify-out
-# docs
+docs
+hp.txt
