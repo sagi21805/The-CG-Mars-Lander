@@ -10,8 +10,9 @@ use link_grammar::{
     Language, Link, LinkLabel, LinkRelation, Linkage, Word,
 };
 
+use crate::Program;
+use crate::compiler::{Instruction, InstructionId, RuleEntry};
 use crate::hir::{ConceptSlots, LinkSide, Origin, Slot, Step};
-use crate::nfa::{Instruction, InstructionId, Program, RuleEntry};
 
 impl<R: LinkRelation> Program<R> {
     /// The relations the rules find in `linkage`, grouped by rule in file
