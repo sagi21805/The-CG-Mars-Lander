@@ -1,7 +1,7 @@
 //! The names a rule or concept being lowered saves to, and which of them
-//! are surely saved at each point of its walk, so a name can't be used
-//! before it is saved. A name is surely saved once a save outside every
-//! repetition has run. Inside one, a [`NestedScope`] saves.
+//! are surely saved, so a rule's relation reads only saved names and a
+//! concept surely saves `words`. A name is surely saved once a save
+//! outside every repetition has run. Inside one, a [`NestedScope`] saves.
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::syntax::Ident;
@@ -10,7 +10,7 @@ use crate::syntax::Ident;
 /// them are surely saved.
 pub(super) trait Scope<'s> {
     /// What a saved name lowers to.
-    type Name: Copy;
+    type Name;
 
     /// The name that `:name` saves to outside every repetition, after
     /// which it is surely saved.
@@ -25,7 +25,7 @@ pub(super) trait Scope<'s> {
 /// save, so it only saves.
 pub(super) trait PathScope<'s> {
     /// What a saved name lowers to.
-    type Name: Copy;
+    type Name;
 
     /// The scope it saves to.
     type Scope: Scope<'s, Name = Self::Name>;

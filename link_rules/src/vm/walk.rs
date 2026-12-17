@@ -1,38 +1,30 @@
-//! One walk from one starting link.
+//! One rule's trips from one starting link.
 
 use super::Matcher;
 use super::concept_words::ConceptWords;
-use super::linkage_graph::{LinkNode, WordIndex};
-use crate::compiler::{Instruction, InstructionId, RuleEntry};
-use crate::hir::{ConceptCall, LinkSide, Slot};
+use super::linkage_graph::WordIndex;
+use crate::compiler::{Instruction, InstructionId};
+use crate::hir::{CallId, ConceptIndex};
 use link_grammar::Language;
 
-/// One walk from one starting link. Every step follows the first link
-/// that matches, so the walk never goes back.
+/// One rule's trips from one starting link. Every step follows the first
+/// link that matches, so the walk never goes back.
 pub(super) struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'l, L>,
-    /// The word in each of the rule's slots.
-    slots: Vec<Option<WordIndex>>,
+    /// Each call's words, by [`CallId`], once it has run.
+    found: Vec<Option<ConceptWords>>,
     /// The words of the concept call that is running.
     building: Option<ConceptWords>,
 }
 
 impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
-    /// A walk of `rule` over `matcher`'s linkage from `link`, with the
-    /// link's sides in their slots.
-    pub(super) fn new(
-        matcher: &'m Matcher<'l, L>,
-        rule: &RuleEntry<L::Relation>,
-        link: &LinkNode<L::Relation>,
-    ) -> Self {
-        let mut slots = vec![None; usize::from(rule.slots)];
-        for side in [LinkSide::Left, LinkSide::Right] {
-            slots[Slot::anchor(side).index()] = Some(link.word(side));
-        }
+    /// A walk over `matcher`'s linkage of a rule that makes `calls`
+    /// calls.
+    pub(super) fn new(matcher: &'m Matcher<'l, L>, calls: usize) -> Self {
         Self {
             matcher,
-            slots,
+            found: (0..calls).map(|_| None).collect(),
             building: None,
         }
     }
@@ -42,11 +34,6 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         let program = self.matcher.program;
         loop {
             match program.instruction(at.pc) {
-                Instruction::Origin(slot) => {
-                    at.word = self.slots[slot.index()]
-                        .expect("a slot is saved before it is read");
-                    at.pc = at.pc.next();
-                }
                 Instruction::Step(step) => {
                     at.word = self.matcher.first_reached(at.word, step)?;
                     at.pc = at.pc.next();
@@ -62,8 +49,9 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                         None => at.pc = *otherwise,
                     }
                 }
-                Instruction::Save(slot) => {
-                    self.slots[slot.index()] = Some(at.word);
+                Instruction::Call(call) => {
+                    let words = self.call(call.concept, at.word)?;
+                    self.found[call.id.index()] = Some(words);
                     at.pc = at.pc.next();
                 }
                 Instruction::Capture(output) => {
@@ -79,20 +67,28 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         }
     }
 
-    /// The words `call`'s concept collects from its saved word, or `None`
-    /// when one of its trips stops at a step.
-    pub(super) fn call(
+    /// The words `concept` collects from `word`, or `None` when one of its
+    /// trips stops at a step. Concepts don't call concepts, so this runs
+    /// one level below the rule's trip.
+    fn call(
         &mut self,
-        call: ConceptCall,
+        concept: ConceptIndex,
+        word: WordIndex,
     ) -> Option<ConceptWords> {
-        let word = self.slots[call.word.index()]
-            .expect("a slot is saved before it is read");
         let program = self.matcher.program;
         self.building = Some(ConceptWords::default());
-        for &pc in &program.concepts[call.concept.index()].trips {
+        for &pc in &program.concepts[concept.index()].trips {
             self.run(Position { pc, word })?;
         }
         self.building.take()
+    }
+
+    /// The words `call` collected, once the rule's trips have matched.
+    pub(super) fn take(&mut self, call: CallId) -> ConceptWords {
+        self.found[call.index()].take().expect(
+            "every call ran, because each name the relation reads is \
+             saved once on every path",
+        )
     }
 }
 

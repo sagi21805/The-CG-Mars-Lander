@@ -1,6 +1,6 @@
 //! Turns a parsed file into the checked HIR. [`Lower`] turns a rule's
-//! names into slots and a concept's into its outputs, and a relation
-//! calls each concept by its index.
+//! saves into the calls the relation makes on each name, and a concept's
+//! into its outputs. A call names its concept by index.
 
 mod concept_scope;
 mod rule_scope;
@@ -13,14 +13,14 @@ use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    CheckedFile, ConceptCall, ConceptIndex, ConceptOrigin, ConceptOutput,
-    Rule, Walk,
+    CallId, CheckedFile, ConceptCall, ConceptIndex, ConceptOrigin,
+    ConceptOutput, Rule, Walk,
 };
 use crate::syntax::{
     Argument, Declaration, File, Ident, ItemConcept, ItemRule,
 };
 use concept_scope::ConceptScope;
-use rule_scope::RuleScope;
+use rule_scope::{FieldCall, RuleScope};
 use walk::Lower;
 
 /// What the declarations lowered so far have introduced.
@@ -91,38 +91,42 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         Ok(())
     }
 
-    /// A rule with its own names. The relation's concepts run after the
-    /// written walk.
+    /// A rule with its own names. The relation is read first, so each
+    /// save knows the calls it makes.
     fn rule(
         &mut self,
         item: ItemRule<'s, R>,
     ) -> Result<Rule<R>, SpannedError> {
         self.declare(item.name)?;
-        let mut scope = RuleScope::new();
+        let mut ids = (0..).map(CallId::new);
+        let reads = item.relation.try_map(|argument| {
+            let id = ids.next().expect("a relation joins few concepts");
+            self.argument(argument, id)
+        })?;
+        let mut scope = RuleScope::new(&reads);
         let walk = item.walk.lower(&mut scope)?;
-        let relation = item
-            .relation
-            .try_map(|argument| self.argument(argument, &scope))?;
+        scope.check_saved()?;
         Ok(Rule {
             anchor: item.anchor,
             walk,
-            relation,
-            slots: scope.slots(),
+            output: reads.map(|read| read.call.id),
         })
     }
 
-    /// A call of a concept declared above, from a saved word.
+    /// A call of a concept declared above, as field `id`.
     fn argument(
         &self,
         argument: Argument<'s>,
-        scope: &RuleScope<'s>,
-    ) -> Result<ConceptCall, SpannedError> {
+        id: CallId,
+    ) -> Result<FieldCall<'s>, SpannedError> {
         let name = argument.concept;
         let Some(&concept) = self.concept_names.get(name.text) else {
             let kind = ErrorKind::UnknownConcept(name.text.to_owned());
             return Err(SpannedError::new(name.at, kind));
         };
-        let word = scope.read(argument.word)?;
-        Ok(ConceptCall { concept, word })
+        Ok(FieldCall {
+            word: argument.word,
+            call: ConceptCall { concept, id },
+        })
     }
 }

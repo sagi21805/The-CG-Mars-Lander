@@ -1,57 +1,86 @@
-//! A rule's names, each a slot.
+//! A rule's names, each lowered to the calls the relation makes on it.
+
+use std::collections::BTreeSet;
+
+use conceptual_graphs::ConceptualRelation;
 
 use super::scope::Scope;
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::Slot;
+use crate::hir::{Calls, ConceptCall};
 use crate::syntax::Ident;
 
-/// A rule's names, each a slot. A name gets its slot when it is saved
-/// outside every repetition, so every name the rule has is saved.
-pub(super) struct RuleScope<'s> {
-    /// Name `i` is in `Slot::named(i)`.
-    names: Vec<&'s str>,
+/// A rule's names, by the calls the relation makes on each. A name is
+/// saved once, outside every repetition.
+pub(super) struct RuleScope<'r, 's> {
+    /// Each field's saved name and call, in field order.
+    reads: &'r ConceptualRelation<FieldCall<'s>>,
+    /// The names saved so far.
+    saved: BTreeSet<&'s str>,
 }
 
-impl<'s> RuleScope<'s> {
-    /// A rule's scope, with no names yet.
-    pub(super) fn new() -> Self { Self { names: Vec::new() } }
-
-    /// The slot named `name`, if the rule has one.
-    fn slot_named(&self, name: &str) -> Option<Slot> {
-        self.names
-            .iter()
-            .position(|known| *known == name)
-            .map(Slot::named)
+impl<'r, 's> RuleScope<'r, 's> {
+    /// A rule's scope for the relation's `reads`, with nothing saved yet.
+    pub(super) fn new(
+        reads: &'r ConceptualRelation<FieldCall<'s>>,
+    ) -> Self {
+        Self {
+            reads,
+            saved: BTreeSet::new(),
+        }
     }
 
-    /// How many slots the rule uses, the anchor's included.
-    pub(super) fn slots(&self) -> u16 { Slot::named(self.names.len()).0 }
-
-    /// The slot that `concept(name)` starts from.
-    pub(super) fn read(
-        &self,
-        name: Ident<'s>,
-    ) -> Result<Slot, SpannedError> {
-        self.slot_named(name.text).ok_or_else(|| {
-            let kind = ErrorKind::UnsavedName(name.text.to_owned());
-            SpannedError::new(name.at, kind)
-        })
+    /// An error at the first name the relation reads that the walk never
+    /// saves.
+    pub(super) fn check_saved(&self) -> Result<(), SpannedError> {
+        let unsaved = self
+            .reads
+            .arguments()
+            .into_iter()
+            .find(|read| !self.saved.contains(read.word.text));
+        match unsaved {
+            Some(read) => {
+                let kind =
+                    ErrorKind::UnsavedName(read.word.text.to_owned());
+                Err(SpannedError::new(read.word.at, kind))
+            }
+            None => Ok(()),
+        }
     }
 }
 
-impl<'s> Scope<'s> for RuleScope<'s> {
-    type Name = Slot;
+impl<'s> Scope<'s> for RuleScope<'_, 's> {
+    type Name = Calls;
 
-    /// The name's slot, or the next one the first time it is saved.
-    fn save(&mut self, name: &'s str) -> Result<Slot, ErrorKind> {
-        Ok(self.slot_named(name).unwrap_or_else(|| {
-            self.names.push(name);
-            Slot::named(self.names.len() - 1)
-        }))
+    /// The calls on `name`, in field order. A second save of it is an
+    /// error.
+    fn save(&mut self, name: &'s str) -> Result<Calls, ErrorKind> {
+        if !self.saved.insert(name) {
+            return Err(ErrorKind::SavedTwice(name.to_owned()));
+        }
+        Ok(Calls(
+            self.reads
+                .arguments()
+                .into_iter()
+                .filter(|read| read.word.text == name)
+                .map(|read| read.call)
+                .collect(),
+        ))
     }
 
     /// An error, because a rule saves only outside every repetition.
-    fn save_nested(&self, name: &'s str) -> Result<Slot, ErrorKind> {
+    fn save_nested(&self, name: &'s str) -> Result<Calls, ErrorKind> {
         Err(ErrorKind::NestedSave(name.to_owned()))
     }
+}
+
+/// One field of a relation, as the saved name it reads and the call that
+/// fills it.
+///
+/// `noun(subj)` as the first field -> `subj`, noun as call 0
+#[derive(Debug, Clone, Copy)]
+pub(super) struct FieldCall<'s> {
+    /// The saved name the concept starts from.
+    pub word: Ident<'s>,
+    /// The call.
+    pub call: ConceptCall,
 }

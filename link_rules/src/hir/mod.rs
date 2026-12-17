@@ -2,9 +2,10 @@
 //! regex. Its types follow the grammar. A walk is trips, a trip is an
 //! origin and a path, and a path is moves, each a step, a save or a
 //! repetition. The parser builds walks with names. In the checked
-//! form, which the compiler reads, a rule's names are slots, a concept
-//! saves to its [`ConceptOutput`]s, and each concept is kept once, which
-//! a rule's relation calls by its [`ConceptIndex`].
+//! form, which the compiler reads, a rule's save is the [`Calls`] the
+//! relation makes on that name, a concept saves to its
+//! [`ConceptOutput`]s, and each concept is kept once, which a call names
+//! by its [`ConceptIndex`].
 
 mod concept;
 mod link_pattern;
@@ -31,29 +32,45 @@ pub(crate) struct CheckedFile<R: LinkRelation> {
     pub rules: Vec<Rule<R>>,
 }
 
-/// A rule with every name lowered to a slot, and the relation it builds.
+/// A rule with every save lowered to the calls it makes, and the
+/// relation it builds.
 #[derive(Debug)]
 pub(crate) struct Rule<R: LinkRelation> {
     /// The patterns a starting link may match.
     pub anchor: Links<R>,
     /// The written walk.
-    pub walk: Walk<R, AnchorOrigin, Slot>,
-    /// The relation, with the concept each field calls, walked after
-    /// `walk` in field order.
-    pub relation: ConceptualRelation<ConceptCall>,
-    /// How many slots the walk uses, the anchor's included.
-    pub slots: u16,
+    pub walk: Walk<R, AnchorOrigin, Calls>,
+    /// The call whose words make each field's concept. Its arity is how
+    /// many calls the rule makes.
+    pub output: ConceptualRelation<CallId>,
 }
 
-/// A call of a concept from a rule's saved word.
+/// The concepts a save calls, in field order. Empty when the relation
+/// doesn't read the name.
 ///
-/// `noun(subj)` -> noun's index, subj's slot
+/// `:subj` in `Agent(noun(subj), verb(v))` -> `[noun as call 0]`
+#[derive(Debug)]
+pub(crate) struct Calls(pub Vec<ConceptCall>);
+
+/// A call of a concept, which fills one field of the relation.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ConceptCall {
     /// The concept.
     pub concept: ConceptIndex,
-    /// The slot its `@origin` reads.
-    pub word: Slot,
+    /// The field its words fill.
+    pub id: CallId,
+}
+
+/// A concept call's field, by its position in field order.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CallId(u16);
+
+impl CallId {
+    /// The call that fills field `index`.
+    pub(crate) fn new(index: u16) -> Self { Self(index) }
+
+    /// The position in the relation's fields.
+    pub(crate) fn index(self) -> usize { usize::from(self.0) }
 }
 
 /// A concept's position in the file, in declaration order.
@@ -71,42 +88,4 @@ impl ConceptIndex {
 
     /// The position in the file's concepts.
     pub(crate) fn index(self) -> usize { usize::from(self.0) }
-}
-
-/// A place in a rule's walk that holds one word, so the matcher never
-/// compares strings. The first two hold the starting link's sides, and
-/// the rest the rule's names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Slot(pub u16);
-
-impl Slot {
-    /// The slot at `index`.
-    fn new(index: usize) -> Self {
-        Self(
-            u16::try_from(index)
-                .expect("a rule saves fewer than 65534 names"),
-        )
-    }
-
-    /// The slot that holds `side` of the starting link, filled before
-    /// the walk starts.
-    pub(crate) fn anchor(side: LinkSide) -> Self {
-        match side {
-            LinkSide::Left => Self(0),
-            LinkSide::Right => Self(1),
-        }
-    }
-
-    /// The slot of a rule's `index`th name, after the anchor's two.
-    pub(crate) fn named(index: usize) -> Self { Self::new(index + 2) }
-
-    /// The position in the walk's slots.
-    pub(crate) fn index(self) -> usize { usize::from(self.0) }
-}
-
-/// `^.L` -> slot 0, `^.R` -> slot 1
-impl From<AnchorOrigin> for Slot {
-    fn from(AnchorOrigin(side): AnchorOrigin) -> Self {
-        Self::anchor(side)
-    }
 }

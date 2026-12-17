@@ -4,20 +4,31 @@
 use conceptual_graphs::ConceptualRelation;
 use link_grammar::LinkRelation;
 
-use crate::hir::{ConceptCall, ConceptOutput, Links, Slot, Step};
+use crate::hir::{
+    CallId, ConceptCall, ConceptOutput, LinkSide, Links, Step,
+};
 
 /// What the matcher needs to try one rule.
 #[derive(Debug)]
 pub(crate) struct RuleEntry<R: LinkRelation> {
     /// The patterns a starting link must match.
     pub anchor: Links<R>,
-    /// The first instruction.
-    pub start: InstructionId,
-    /// How many slots the walk uses, the anchor's included.
-    pub slots: u16,
-    /// The relation the rule builds once its walk matches, with the
-    /// concept each field calls.
-    pub calls: ConceptualRelation<ConceptCall>,
+    /// Each trip, in written order.
+    pub trips: Vec<RuleTrip>,
+    /// The relation the rule builds once its trips match, with the call
+    /// whose words make each field's concept.
+    pub output: ConceptualRelation<CallId>,
+}
+
+/// Where one of a rule's trips begins.
+///
+/// `^.R:obj->[J].R` -> the right side, and the trip's first instruction
+#[derive(Debug)]
+pub(crate) struct RuleTrip {
+    /// The side of the starting link the trip starts at.
+    pub side: LinkSide,
+    /// The trip's first instruction.
+    pub entry: InstructionId,
 }
 
 /// Where each of a concept's trips begins. Every trip starts at the word
@@ -35,24 +46,20 @@ pub(crate) struct ConceptEntry {
 /// the program must keep this.
 #[derive(Debug)]
 pub(crate) enum Instruction<R: LinkRelation> {
-    /// Goes to the word in a slot, without following a link. The walk
-    /// fills `^.L` and `^.R` before it starts.
-    Origin(Slot),
     /// Follows the first link that matches, or ends the walk without a
     /// match.
     Step(Step<R>),
     /// Follows the first link that matches, or continues at the target.
     StepOr(Step<R>, InstructionId),
-    /// Puts the current word in a rule's slot, replacing what it held.
-    /// Every `Save` runs before an `Origin` reads its slot. A pass must
-    /// keep this.
-    Save(Slot),
+    /// Walks a concept from the current word, and continues from the same
+    /// word.
+    Call(ConceptCall),
     /// Adds the current word to an output of the concept call that is
     /// running.
     Capture(ConceptOutput),
     /// Continues at another instruction.
     Jmp(InstructionId),
-    /// The rule's walk, or one of a concept's trips, succeeded.
+    /// The trip, a rule's or a concept's, succeeded.
     Match,
 }
 
@@ -74,23 +81,5 @@ impl InstructionId {
     /// The position in the instruction table.
     pub(crate) fn index(self) -> usize {
         usize::try_from(self.0).expect("a `u32` fits in a `usize`")
-    }
-}
-
-/// A name a path saves to, as the instruction that saves it.
-pub(crate) trait SaveTarget: Copy {
-    /// The instruction that saves the current word to this name.
-    fn save<R: LinkRelation>(self) -> Instruction<R>;
-}
-
-impl SaveTarget for Slot {
-    fn save<R: LinkRelation>(self) -> Instruction<R> {
-        Instruction::Save(self)
-    }
-}
-
-impl SaveTarget for ConceptOutput {
-    fn save<R: LinkRelation>(self) -> Instruction<R> {
-        Instruction::Capture(self)
     }
 }

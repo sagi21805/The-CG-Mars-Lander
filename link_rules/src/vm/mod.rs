@@ -13,7 +13,7 @@ use link_grammar::{Language, Linkage, Word};
 
 use crate::Program;
 use crate::compiler::RuleEntry;
-use crate::hir::{LinkSide, Step};
+use crate::hir::Step;
 use concept_words::ConceptWords;
 use linkage_graph::{LinkNode, LinkageGraph, WordIndex};
 use walk::{Position, Walk};
@@ -68,23 +68,21 @@ impl<'l, L: Language> Matcher<'l, L> {
             .collect()
     }
 
-    /// The relation that `rule` builds when it starts from `link`.
+    /// The relation that `rule` builds when it starts from `link`. Each
+    /// trip runs from its side of the link.
     fn rule_relation(
         &self,
         rule: &RuleEntry<L::Relation>,
         link: &LinkNode<L::Relation>,
     ) -> Option<FoundRelation<'l, L>> {
-        // A rule's walk is trips, and every trip begins at an origin, so
-        // the first word is a placeholder.
-        let start = Position {
-            pc: rule.start,
-            word: link.word(LinkSide::Left),
-        };
-        let mut walk = Walk::new(self, rule, link);
-        walk.run(start)?;
-        let found =
-            rule.calls.try_map(|call| walk.call(call).ok_or(())).ok()?;
-        Some(found.map(|words| self.concept(&words)))
+        let mut walk = Walk::new(self, rule.output.arguments().len());
+        for trip in &rule.trips {
+            walk.run(Position {
+                pc: trip.entry,
+                word: link.word(trip.side),
+            })?;
+        }
+        Some(rule.output.map(|call| self.concept(&walk.take(call))))
     }
 
     /// The concept whose words a call collected.

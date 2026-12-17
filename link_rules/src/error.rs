@@ -79,9 +79,12 @@ pub(crate) enum ErrorKind {
         /// The number of concepts it joins.
         expected: usize,
     },
-    /// The name may be used before any word is saved to it.
-    #[error("`{0}` may be used before it is saved")]
+    /// The relation reads a name that the walk never saves.
+    #[error("`{0}` is never saved")]
     UnsavedName(String),
+    /// A rule saves the same name twice.
+    #[error("`{0}` is saved twice")]
+    SavedTwice(String),
     /// A save inside a repetition, which the walk may skip.
     #[error(
         "`{0}` is saved inside a repetition, where only a concept's \

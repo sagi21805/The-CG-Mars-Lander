@@ -7,11 +7,11 @@ use link_grammar::LinkRelation;
 
 use crate::Program;
 use crate::hir::{
-    AnchorOrigin, CheckedFile, ConceptOrigin, ConceptOutput, Move, Path,
-    Quantifier, Repeat, Rule, Slot, Trip, Walk,
+    Calls, CheckedFile, ConceptOrigin, ConceptOutput, Move, Path,
+    Quantifier, Repeat, Rule, Walk,
 };
 pub(crate) use instruction::{
-    ConceptEntry, Instruction, InstructionId, RuleEntry, SaveTarget,
+    ConceptEntry, Instruction, InstructionId, RuleEntry, RuleTrip,
 };
 
 impl<R: LinkRelation> Program<R> {
@@ -21,7 +21,7 @@ impl<R: LinkRelation> Program<R> {
     }
 
     /// A trip's path, then `match`. Returns where it begins.
-    fn trip<S: SaveTarget>(&mut self, path: &Path<R, S>) -> InstructionId {
+    fn trip<S: Compile<R>>(&mut self, path: &Path<R, S>) -> InstructionId {
         let entry = self.next_id();
         self._compile(path);
         self.push(Instruction::Match);
@@ -32,7 +32,7 @@ impl<R: LinkRelation> Program<R> {
     ///
     /// `[X].L:a? -> L1: step_or [X].L, L2 ; save a ; L2:`
     /// `[X].L:a* -> L1: step_or [X].L, L2 ; save a ; jmp L1 ; L2:`
-    fn repeat<S: SaveTarget>(
+    fn repeat<S: Compile<R>>(
         &mut self,
         Repeat {
             step,
@@ -43,7 +43,7 @@ impl<R: LinkRelation> Program<R> {
         let step_or = self.next_id();
         self.push(Instruction::StepOr(step.clone(), step_or));
         if let Some(name) = save {
-            self.push(name.save());
+            self._compile(name);
         }
         match quantifier {
             Quantifier::Optional => {}
@@ -56,10 +56,10 @@ impl<R: LinkRelation> Program<R> {
     }
 }
 
-/// A checked part of a rule, emitted as instructions at the end of a
-/// program.
+/// A checked part of a rule or a concept, emitted as instructions at the
+/// end of a program.
 ///
-/// `[O] ; @x -> step O.R ; save 0`
+/// `[J].R:words -> step J.R ; capture words`
 pub(crate) trait Compile<R: LinkRelation> {
     /// Adds this part's instructions after the ones already there.
     fn compile(&self, program: &mut Program<R>);
@@ -95,55 +95,61 @@ impl<R: LinkRelation> Compile<R>
     }
 }
 
-/// `walk ; match`, then the rule's entry, which keeps the concept each
-/// field calls. The matcher runs the calls after the walk, so every
-/// `Save` runs before a call reads its slot.
+/// Each trip once, then the rule's entry, which keeps the side each trip
+/// starts at.
 impl<R: LinkRelation> Compile<R> for Rule<R> {
     fn compile(&self, program: &mut Program<R>) {
-        let start = program.next_id();
-        program._compile(&self.walk);
-        program.push(Instruction::Match);
+        let trips = self
+            .walk
+            .trips
+            .iter()
+            .map(|trip| RuleTrip {
+                side: trip.origin.0,
+                entry: program.trip(&trip.path),
+            })
+            .collect();
         program.rules.push(RuleEntry {
             anchor: self.anchor.clone(),
-            start,
-            slots: self.slots,
-            calls: self.relation,
+            trips,
+            output: self.output,
         });
     }
 }
 
-impl<R: LinkRelation> Compile<R> for Walk<R, AnchorOrigin, Slot> {
-    fn compile(&self, program: &mut Program<R>) {
-        program._compile(self.trips.as_slice());
-    }
-}
-
-/// The origin's slot, then the path.
-///
-/// `^.L:subj` -> `origin 0 ; save 2`
-impl<R: LinkRelation> Compile<R> for Trip<R, AnchorOrigin, Slot> {
-    fn compile(&self, program: &mut Program<R>) {
-        program.push(Instruction::Origin(self.origin.into()));
-        program._compile(&self.path);
-    }
-}
-
-impl<R: LinkRelation, S: SaveTarget> Compile<R> for Path<R, S> {
+impl<R: LinkRelation, S: Compile<R>> Compile<R> for Path<R, S> {
     fn compile(&self, program: &mut Program<R>) {
         program._compile(self.0.as_slice());
     }
 }
 
-impl<R: LinkRelation, S: SaveTarget> Compile<R> for Move<R, S> {
+impl<R: LinkRelation, S: Compile<R>> Compile<R> for Move<R, S> {
     fn compile(&self, program: &mut Program<R>) {
         match self {
             Self::Step(step) => {
                 program.push(Instruction::Step(step.clone()));
             }
-            Self::Save(name) => {
-                program.push(name.save());
-            }
+            Self::Save(name) => program._compile(name),
             Self::Repeat(repeat) => program.repeat(repeat),
         }
+    }
+}
+
+/// A rule's save, one `call` per concept the relation calls on it.
+///
+/// `:subj` calling noun as call 0 -> `call noun, 0`
+impl<R: LinkRelation> Compile<R> for Calls {
+    fn compile(&self, program: &mut Program<R>) {
+        for &call in &self.0 {
+            program.push(Instruction::Call(call));
+        }
+    }
+}
+
+/// A concept's save.
+///
+/// `:words` -> `capture words`
+impl<R: LinkRelation> Compile<R> for ConceptOutput {
+    fn compile(&self, program: &mut Program<R>) {
+        program.push(Instruction::Capture(*self));
     }
 }

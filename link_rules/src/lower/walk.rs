@@ -8,17 +8,18 @@ use crate::hir::{Move, Path, Repeat, Trip, Walk};
 use crate::syntax::Ident;
 
 /// A part of a walk that names saved words, lowered into one that refers
-/// to them as the scope `S` does, by slot in a rule and by
+/// to them as the scope `S` does, by the [`Calls`](crate::hir::Calls) on
+/// the name in a rule and by
 /// [`ConceptOutput`](crate::hir::ConceptOutput) in a concept. The tree
 /// keeps its shape.
 ///
-/// `^.L:subj` -> `^.L:2`
+/// `^.L:subj` -> `^.L:[noun as call 0]`
 pub(super) trait Lower<S> {
     /// The same part with what the scope saves to for names.
     type Lowered;
 
     /// The lowered part. Names are visited in the order they're written,
-    /// and a name used before it is saved fails.
+    /// and a name the scope can't save fails.
     fn lower(&self, scope: &mut S) -> Result<Self::Lowered, SpannedError>;
 }
 
