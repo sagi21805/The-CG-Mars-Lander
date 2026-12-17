@@ -4,7 +4,7 @@
 use conceptual_graphs::ConceptualRelation;
 use link_grammar::LinkRelation;
 
-use crate::hir::{ConceptSlots, Links, Slot, Step};
+use crate::hir::{CallId, Capture, Links, Slot, Step};
 
 /// What the matcher needs to try one rule.
 #[derive(Debug)]
@@ -13,9 +13,11 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
     pub anchor: Links<R>,
     /// The first instruction.
     pub start: InstructionId,
-    /// The relation the rule builds once its walk matches, with where
-    /// each field's concept left its words.
-    pub output: ConceptualRelation<ConceptSlots>,
+    /// How many slots the walk uses, the anchor's included.
+    pub slots: u16,
+    /// The relation the rule builds once its walk matches, with the call
+    /// whose captures hold each field's concept.
+    pub output: ConceptualRelation<CallId>,
 }
 
 /// One instruction of the program.
@@ -25,13 +27,17 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
 /// rewrites the program must keep this.
 #[derive(Debug)]
 pub(crate) enum Instruction<R: LinkRelation> {
-    /// Goes to the latest word saved to a slot, without following a link.
-    /// The walk saves `^.L` and `^.R` before it starts.
+    /// Goes to the word in a slot, without following a link. The walk
+    /// fills `^.L` and `^.R` before it starts.
     Origin(Slot),
     /// Follows one link.
     Step(Step<R>),
-    /// Saves the current word.
+    /// Puts the current word in a rule's slot, replacing what it held.
+    /// Backtracking never restores a slot, so on every path each `Save`
+    /// runs before an `Origin` reads its slot. A pass must keep this.
     Save(Slot),
+    /// Adds the current word to a concept call's output.
+    Capture(Capture),
     /// Tries the first target, then the second if it fails.
     Split(InstructionId, InstructionId),
     /// Continues at another instruction.
@@ -58,5 +64,23 @@ impl InstructionId {
     /// The position in the instruction table.
     pub(crate) fn index(self) -> usize {
         usize::try_from(self.0).expect("a `u32` fits in a `usize`")
+    }
+}
+
+/// A name a path saves to, as the instruction that saves it.
+pub(crate) trait SaveTarget: Copy {
+    /// The instruction that saves the current word to this name.
+    fn save<R: LinkRelation>(self) -> Instruction<R>;
+}
+
+impl SaveTarget for Slot {
+    fn save<R: LinkRelation>(self) -> Instruction<R> {
+        Instruction::Save(self)
+    }
+}
+
+impl SaveTarget for Capture {
+    fn save<R: LinkRelation>(self) -> Instruction<R> {
+        Instruction::Capture(self)
     }
 }

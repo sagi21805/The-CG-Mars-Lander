@@ -1,10 +1,11 @@
-//! Putting a concept's walk on a rule's slots, to inline the concept.
+//! Putting a concept's walk on a call's slot and captures, to inline the
+//! concept.
 
 use link_grammar::LinkRelation;
 
 use super::{
-    ConceptOrigin, ConceptOutput, ConceptSlots, Move, Path, Repeat, Slot,
-    Trip, Walk,
+    CallId, Capture, ConceptOrigin, ConceptOutput, Move, Path, Repeat,
+    Slot, Trip, Walk,
 };
 
 /// Where a concept is called.
@@ -12,17 +13,18 @@ use super::{
 pub(crate) struct CallSite {
     /// The caller's slot, which `@origin` reads.
     pub word: Slot,
-    /// The slots the outputs become.
-    pub outputs: ConceptSlots,
+    /// The call, whose captures the outputs become.
+    pub call: CallId,
 }
 
 /// A checked part of a concept's walk, put on a call site to inline the
 /// concept.
 ///
-/// `@origin:words` called from slot 3, with words in slot 4, gives
-/// `@3:4`
+/// `@origin:words` called from slot 3 as call 1 gives
+/// `@3:(1, words)`
 pub(crate) trait Rename {
-    /// The same part on the rule's slots.
+    /// The same part, starting at the caller's slot and saving to the
+    /// call's captures.
     type Renamed;
 
     /// The same part, called at `site`.
@@ -38,9 +40,9 @@ impl<T: Rename> Rename for [T] {
 }
 
 impl<R: LinkRelation> Rename for Walk<R, ConceptOrigin, ConceptOutput> {
-    type Renamed = Walk<R, Slot, Slot>;
+    type Renamed = Walk<R, Slot, Capture>;
 
-    fn renamed(&self, site: CallSite) -> Walk<R, Slot, Slot> {
+    fn renamed(&self, site: CallSite) -> Walk<R, Slot, Capture> {
         Walk {
             trips: self.trips.renamed(site),
         }
@@ -48,9 +50,9 @@ impl<R: LinkRelation> Rename for Walk<R, ConceptOrigin, ConceptOutput> {
 }
 
 impl<R: LinkRelation> Rename for Trip<R, ConceptOrigin, ConceptOutput> {
-    type Renamed = Trip<R, Slot, Slot>;
+    type Renamed = Trip<R, Slot, Capture>;
 
-    fn renamed(&self, site: CallSite) -> Trip<R, Slot, Slot> {
+    fn renamed(&self, site: CallSite) -> Trip<R, Slot, Capture> {
         Trip {
             origin: self.origin.renamed(site),
             path: self.path.renamed(site),
@@ -65,30 +67,30 @@ impl Rename for ConceptOrigin {
     fn renamed(&self, site: CallSite) -> Slot { site.word }
 }
 
-/// `words` -> the call's `words` slot
+/// `words` -> the call's `words`
 impl Rename for ConceptOutput {
-    type Renamed = Slot;
+    type Renamed = Capture;
 
-    fn renamed(&self, site: CallSite) -> Slot {
-        match self {
-            Self::Words => site.outputs.words,
-            Self::Quantity => site.outputs.quantity,
+    fn renamed(&self, site: CallSite) -> Capture {
+        Capture {
+            call: site.call,
+            output: *self,
         }
     }
 }
 
 impl<R: LinkRelation> Rename for Path<R, ConceptOutput> {
-    type Renamed = Path<R, Slot>;
+    type Renamed = Path<R, Capture>;
 
-    fn renamed(&self, site: CallSite) -> Path<R, Slot> {
+    fn renamed(&self, site: CallSite) -> Path<R, Capture> {
         Path(self.0.renamed(site))
     }
 }
 
 impl<R: LinkRelation> Rename for Move<R, ConceptOutput> {
-    type Renamed = Move<R, Slot>;
+    type Renamed = Move<R, Capture>;
 
-    fn renamed(&self, site: CallSite) -> Move<R, Slot> {
+    fn renamed(&self, site: CallSite) -> Move<R, Capture> {
         match self {
             Self::Step(step) => Move::Step(step.clone()),
             Self::Save(output) => Move::Save(output.renamed(site)),
@@ -98,9 +100,9 @@ impl<R: LinkRelation> Rename for Move<R, ConceptOutput> {
 }
 
 impl<R: LinkRelation> Rename for Repeat<R, ConceptOutput> {
-    type Renamed = Repeat<R, Slot>;
+    type Renamed = Repeat<R, Capture>;
 
-    fn renamed(&self, site: CallSite) -> Repeat<R, Slot> {
+    fn renamed(&self, site: CallSite) -> Repeat<R, Capture> {
         Repeat {
             path: self.path.renamed(site),
             quantifier: self.quantifier,

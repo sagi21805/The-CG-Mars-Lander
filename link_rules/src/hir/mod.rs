@@ -4,7 +4,8 @@
 //! repetition. The parser builds walks with names. In the checked
 //! form, which the compiler reads, a rule's names are slots, a concept
 //! saves to its [`ConceptOutput`]s, and every concept a relation names
-//! is inlined into its rule, starting at the caller's slot.
+//! is inlined into its rule, starting at the caller's slot and saving to
+//! the call's [`Capture`]s.
 
 mod concept;
 mod link_pattern;
@@ -34,30 +35,23 @@ pub(crate) struct Rule<R: LinkRelation> {
     /// The relation, with the concept of each field, walked after `walk`
     /// in field order.
     pub relation: ConceptualRelation<ConceptCall<R>>,
+    /// How many slots the walk uses, the anchor's included.
+    pub slots: u16,
 }
 
-/// A concept inlined into a rule, with the slots its walk saves to.
+/// A concept inlined into a rule.
 #[derive(Debug)]
 pub(crate) struct ConceptCall<R: LinkRelation> {
-    /// The concept's walk on the rule's slots, starting at the caller's
-    /// slot.
-    pub walk: Walk<R, Slot, Slot>,
-    /// Where the walk leaves the concept's words.
-    pub slots: ConceptSlots,
+    /// The concept's walk, starting at the caller's slot and saving to
+    /// the call's captures.
+    pub walk: Walk<R, Slot, Capture>,
+    /// The call, which names its captures.
+    pub id: CallId,
 }
 
-/// Where an inlined concept left its words.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct ConceptSlots {
-    /// The words that name the concept.
-    pub words: Slot,
-    /// The words that count it.
-    pub quantity: Slot,
-}
-
-/// A saved name as a number, so the matcher never compares strings. The
-/// first two hold the starting link's sides, and the rest the rule's
-/// names and its concepts' outputs.
+/// A place in a rule's walk that holds one word, so the matcher never
+/// compares strings. The first two hold the starting link's sides, and
+/// the rest the rule's names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Slot(pub u16);
 
@@ -81,6 +75,9 @@ impl Slot {
 
     /// The slot of a rule's `index`th name, after the anchor's two.
     pub(crate) fn named(index: usize) -> Self { Self::new(index + 2) }
+
+    /// The position in the walk's slots.
+    pub(crate) fn index(self) -> usize { usize::from(self.0) }
 }
 
 /// `^.L` -> slot 0, `^.R` -> slot 1
@@ -88,4 +85,22 @@ impl From<AnchorOrigin> for Slot {
     fn from(AnchorOrigin(side): AnchorOrigin) -> Self {
         Self::anchor(side)
     }
+}
+
+/// A concept call's position in its rule, in field order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CallId(u16);
+
+impl CallId {
+    /// The call at `index`.
+    pub(crate) fn new(index: u16) -> Self { Self(index) }
+}
+
+/// One output of one concept call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Capture {
+    /// The call.
+    pub call: CallId,
+    /// Which of its outputs.
+    pub output: ConceptOutput,
 }

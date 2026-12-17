@@ -46,10 +46,11 @@ digit         = "0" | ... | "9" ;
      an origin.
    - Trips run in written order. A list of links gives priority to the
      link written first. Quantifiers are greedy.
-   - A saved name holds every word saved to it. `concept(name)` uses the
-     last one. A concept's `words` and `quantity` take all of them,
-     once each, in sentence order. `origin` is the caller's word, so a
-     concept can't save to it.
+   - A rule's name holds one word, the last saved to it, and
+     `concept(name)` starts the concept there. A concept's `words` and
+     `quantity` collect every word saved to them, once each, in sentence
+     order. `origin` is the caller's word, so a concept can't save to
+     it.
    - A save must happen, so a name is saved outside every repetition.
      Only a concept's `words` and `quantity` may be saved inside one, and
      such a save doesn't make the name surely saved. A rule that wants the

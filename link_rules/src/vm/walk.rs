@@ -3,7 +3,7 @@
 use super::Matcher;
 use super::captures::Captures;
 use super::linkage_graph::{LinkNode, WordIndex};
-use crate::compiler::{Instruction, InstructionId};
+use crate::compiler::{Instruction, InstructionId, RuleEntry};
 use crate::hir::{LinkSide, Slot};
 use link_grammar::Language;
 
@@ -15,43 +15,49 @@ pub(super) struct Walk<'m, 'l, L: Language> {
     matcher: &'m Matcher<'l, L>,
     /// The positions not tried yet. The next one to try is last.
     untried: Vec<Untried>,
-    /// What the current path has saved.
+    /// The word in each of the rule's slots.
+    slots: Vec<Option<WordIndex>>,
+    /// The words the concept calls collected on the current path.
     captures: Captures,
 }
 
 impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
-    /// A walk over `matcher`'s linkage from `link`, with the link's sides
-    /// saved to their slots.
+    /// A walk of `rule` over `matcher`'s linkage from `link`, with the
+    /// link's sides in their slots.
     pub(super) fn new(
         matcher: &'m Matcher<'l, L>,
+        rule: &RuleEntry<L::Relation>,
         link: &LinkNode<L::Relation>,
     ) -> Self {
-        let mut captures = Captures::default();
+        let mut slots = vec![None; usize::from(rule.slots)];
         for side in [LinkSide::Left, LinkSide::Right] {
-            captures.save(Slot::anchor(side), link.word(side));
+            slots[Slot::anchor(side).index()] = Some(link.word(side));
         }
         Self {
             matcher,
             untried: Vec::new(),
-            captures,
+            slots,
+            captures: Captures::default(),
         }
     }
 
-    /// What the first match from `at` saved, trying alternatives in
+    /// What the first match from `at` captured, trying alternatives in
     /// priority order.
     pub(super) fn run(mut self, mut at: Position) -> Option<Captures> {
         let program = self.matcher.program;
         loop {
             match program.instruction(at.pc) {
                 Instruction::Origin(slot) => {
-                    at.word = self
-                        .captures
-                        .last(*slot)
-                        .expect("lowering checked that the name is saved");
+                    at.word = self.slots[slot.index()]
+                        .expect("a slot is saved before it is read");
                     at.pc = at.pc.next();
                 }
                 Instruction::Save(slot) => {
-                    self.captures.save(*slot, at.word);
+                    self.slots[slot.index()] = Some(at.word);
+                    at.pc = at.pc.next();
+                }
+                Instruction::Capture(capture) => {
+                    self.captures.add(*capture, at.word);
                     at.pc = at.pc.next();
                 }
                 Instruction::Jmp(target) => at.pc = *target,
@@ -96,12 +102,12 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
     }
 }
 
-/// A position put aside at a choice, with how many saves its path had.
+/// A position put aside at a choice, with how many captures its path had.
 #[derive(Debug, Clone, Copy)]
 struct Untried {
     /// Where the path continues.
     at: Position,
-    /// How many saves the path had made before the choice.
+    /// How many captures the path had made before the choice.
     captures: usize,
 }
 

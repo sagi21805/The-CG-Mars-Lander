@@ -12,7 +12,7 @@ use link_grammar::{Language, Linkage, Word};
 
 use crate::Program;
 use crate::compiler::RuleEntry;
-use crate::hir::{ConceptSlots, LinkSide, Slot, Step};
+use crate::hir::{CallId, Capture, ConceptOutput, LinkSide, Step};
 use captures::Captures;
 use linkage_graph::{LinkNode, LinkageGraph, WordIndex};
 use walk::{Position, Walk};
@@ -79,33 +79,35 @@ impl<'l, L: Language> Matcher<'l, L> {
             pc: rule.start,
             word: link.word(LinkSide::Left),
         };
-        let captures = Walk::new(self, link).run(start)?;
-        Some(rule.output.map(|slots| self.concept(slots, &captures)))
+        let captures = Walk::new(self, rule, link).run(start)?;
+        Some(rule.output.map(|call| self.concept(call, &captures)))
     }
 
-    /// The concept whose inlined walk saved its words to `slots`.
+    /// The concept that `call` captured.
     fn concept(
         &self,
-        slots: ConceptSlots,
+        call: CallId,
         captures: &Captures,
     ) -> Concept<'l, L> {
+        let output = |output| Capture { call, output };
         Concept {
-            words: self.words_in(captures, slots.words),
+            words: self.words_in(captures, output(ConceptOutput::Words)),
             context: Context {
-                quantity: self.words_in(captures, slots.quantity),
+                quantity: self
+                    .words_in(captures, output(ConceptOutput::Quantity)),
                 ..Context::default()
             },
         }
     }
 
-    /// The words saved to `slot`, in sentence order.
+    /// The words added to `capture`, in sentence order.
     fn words_in(
         &self,
         captures: &Captures,
-        slot: Slot,
+        capture: Capture,
     ) -> Vec<Word<'l, L>> {
         captures
-            .words(slot)
+            .words(capture)
             .into_iter()
             .map(|index| self.graph.word(index).word)
             .collect()

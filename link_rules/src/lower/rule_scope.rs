@@ -5,36 +5,40 @@ use link_grammar::LinkRelation;
 use super::scope::Scope;
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    CallSite, ConceptCall, ConceptOrigin, ConceptOutput, ConceptSlots,
-    Rename, Slot, Walk,
+    CallId, CallSite, ConceptCall, ConceptOrigin, ConceptOutput, Rename,
+    Slot, Walk,
 };
 use crate::syntax::Ident;
 
-/// A rule's names, each a slot. A name gets its slot when it is saved
-/// outside every repetition, so every name the rule has is saved.
+/// A rule's names, each a slot, and the concepts its relation has
+/// called. A name gets its slot when it is saved outside every
+/// repetition, so every name the rule has is saved.
 pub(super) struct RuleScope<'s> {
-    /// Name `i` is in `Slot::named(i)`. A concept call's slots have no
-    /// name.
-    names: Vec<Option<&'s str>>,
+    /// Name `i` is in `Slot::named(i)`.
+    names: Vec<&'s str>,
+    /// How many concepts the relation has called so far.
+    calls: u16,
 }
 
 impl<'s> RuleScope<'s> {
-    /// A rule's scope, with no names yet.
-    pub(super) fn new() -> Self { Self { names: Vec::new() } }
+    /// A rule's scope, with no names and no calls yet.
+    pub(super) fn new() -> Self {
+        Self {
+            names: Vec::new(),
+            calls: 0,
+        }
+    }
 
     /// The slot named `name`, if the rule has one.
     fn slot_named(&self, name: &str) -> Option<Slot> {
         self.names
             .iter()
-            .position(|known| *known == Some(name))
+            .position(|known| *known == name)
             .map(Slot::named)
     }
 
-    /// The next slot, named `name`.
-    fn new_slot(&mut self, name: Option<&'s str>) -> Slot {
-        self.names.push(name);
-        Slot::named(self.names.len() - 1)
-    }
+    /// How many slots the rule uses, the anchor's included.
+    pub(super) fn slots(&self) -> u16 { Slot::named(self.names.len()).0 }
 
     /// The slot that `concept(name)` starts from.
     pub(super) fn read(
@@ -48,26 +52,20 @@ impl<'s> RuleScope<'s> {
     }
 
     /// A call of the concept whose walk is `concept`, from the word in
-    /// `word`. Its `@origin` becomes `word`, and its `words` and
-    /// `quantity` get new slots after the rule's.
+    /// `word`. Its `@origin` becomes `word`, and its outputs the call's
+    /// captures.
     ///
-    /// `noun(subj)` -> noun's walk from subj's slot, with words -> words',
-    /// quantity -> quantity'
+    /// `noun(subj)` -> noun's walk from subj's slot, saving to call 0
     pub(super) fn concept_call<R: LinkRelation>(
         &mut self,
         concept: &Walk<R, ConceptOrigin, ConceptOutput>,
         word: Slot,
     ) -> ConceptCall<R> {
-        let slots = ConceptSlots {
-            words: self.new_slot(None),
-            quantity: self.new_slot(None),
-        };
+        let id = CallId::new(self.calls);
+        self.calls += 1;
         ConceptCall {
-            walk: concept.renamed(CallSite {
-                word,
-                outputs: slots,
-            }),
-            slots,
+            walk: concept.renamed(CallSite { word, call: id }),
+            id,
         }
     }
 }
@@ -77,9 +75,10 @@ impl<'s> Scope<'s> for RuleScope<'s> {
 
     /// The name's slot, or the next one the first time it is saved.
     fn save(&mut self, name: &'s str) -> Result<Slot, ErrorKind> {
-        Ok(self
-            .slot_named(name)
-            .unwrap_or_else(|| self.new_slot(Some(name))))
+        Ok(self.slot_named(name).unwrap_or_else(|| {
+            self.names.push(name);
+            Slot::named(self.names.len() - 1)
+        }))
     }
 
     /// An error, because a rule saves only outside every repetition.
