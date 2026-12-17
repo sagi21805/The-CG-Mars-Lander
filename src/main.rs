@@ -11,7 +11,7 @@ use link_rules::FromLinkage;
 
 /// The sentences to parse, one per line.
 const TEXT: &str = "The US government's privately managed Hungarian \
-                    American Enterprise-Fund has invested 1 million \
+                    American Enterprise Fund has invested 1 million \
                     Dollars in Hungary's first business that would \
                     establish automated teller machines nationwide.";
 
@@ -24,7 +24,7 @@ fn main() {
     for text in TEXT.lines().filter(|line| !line.is_empty()) {
         let mut sentence =
             Sentence::new(&dictionary, text).expect("the text has no NUL");
-        // sentence.set_disjunct_cost(1.0);
+        sentence.set_disjunct_cost(1.0);
         let s = Instant::now();
         sentence
             .parse()
