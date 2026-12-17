@@ -1,3 +1,5 @@
+//! The link labels a step or an anchor looks for.
+
 use std::marker::PhantomData;
 
 use link_grammar::english::Relation;

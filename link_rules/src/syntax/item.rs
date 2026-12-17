@@ -8,8 +8,7 @@ use super::stream::{Parenthesized, Parse, ParseStream, Punctuated};
 use super::token::{Ident, UpperWord};
 use super::walk::{AnchorOrigin, SavedOrigin, block};
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::Walk;
-use crate::link_pattern::Links;
+use crate::hir::{Links, Walk};
 
 /// `{ concept | rule }`
 pub(crate) struct File<'s, R: LinkRelation> {

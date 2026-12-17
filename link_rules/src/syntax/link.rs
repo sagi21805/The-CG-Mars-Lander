@@ -5,7 +5,7 @@ use link_grammar::LinkRelation;
 use super::stream::{Bracketed, Parse, ParseStream, Punctuated};
 use super::token::UpperWord;
 use crate::error::{ErrorKind, SpannedError};
-use crate::link_pattern::{
+use crate::hir::{
     LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
 };
 

@@ -10,10 +10,9 @@ use link_grammar::LinkRelation;
 
 use crate::error::CompileError;
 use crate::hir::{
-    ConceptCall, ConceptSlots, Move, Origin, Path, Quantifier, Repeat,
-    Rule, Slot, Step, Trip, Walk,
+    ConceptCall, ConceptSlots, Links, Move, Origin, Path, Quantifier,
+    Repeat, Rule, Slot, Step, Trip, Walk,
 };
-use crate::link_pattern::Links;
 use crate::lower::Lowering;
 use crate::syntax::File;
 use crate::syntax::ParseStream;
