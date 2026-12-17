@@ -15,10 +15,12 @@ concept:verb {
 // Fuchs counts only objects, and §6.12 item 10 asks for every noun. Eq. 5.5
 // starts the count from O.L, which is the verb, but Dmcn joins a number to a
 // noun, so this starts from the noun. Eq. 5.5 uses Dmcn for "million
-// dollars", and link-grammar 5.13.2 labels that link NIn.
+// dollars", and link-grammar 5.13.2 labels that link NIn. Without a Dmcn
+// or NIn link, the NN chain starts at the noun, so a number noun such as
+// "million" in "two million attended" counts by "two".
 concept:noun {
     @origin:words->[G | AN | GN].L:words*,
-    @origin->([Dmcn! | NIn!].L:quantity->[NN].L:quantity*)?
+    @origin->[Dmcn! | NIn!].L:quantity?->[NN].L:quantity*
 }
 
 // +Ds**c+-Ss*s-+--Ou--+

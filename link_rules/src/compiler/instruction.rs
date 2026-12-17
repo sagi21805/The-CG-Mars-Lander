@@ -22,24 +22,25 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
 
 /// One instruction of the program.
 ///
-/// Every loop takes a step, and all its steps land on one side, so each
-/// pass moves the walk to a new word and every walk ends. A pass that
-/// rewrites the program must keep this.
+/// Every loop is a `StepOr` whose step lands on one side, so each pass
+/// moves the walk to a new word and every walk ends. A pass that rewrites
+/// the program must keep this.
 #[derive(Debug)]
 pub(crate) enum Instruction<R: LinkRelation> {
     /// Goes to the word in a slot, without following a link. The walk
     /// fills `^.L` and `^.R` before it starts.
     Origin(Slot),
-    /// Follows one link.
+    /// Follows the first link that matches, or ends the walk without a
+    /// match.
     Step(Step<R>),
+    /// Follows the first link that matches, or continues at the target.
+    StepOr(Step<R>, InstructionId),
     /// Puts the current word in a rule's slot, replacing what it held.
-    /// Backtracking never restores a slot, so on every path each `Save`
-    /// runs before an `Origin` reads its slot. A pass must keep this.
+    /// Every `Save` runs before an `Origin` reads its slot. A pass must
+    /// keep this.
     Save(Slot),
     /// Adds the current word to a concept call's output.
     Capture(Capture),
-    /// Tries the first target, then the second if it fails.
-    Split(InstructionId, InstructionId),
     /// Continues at another instruction.
     Jmp(InstructionId),
     /// The rule's walk succeeded, its concepts' walks included.

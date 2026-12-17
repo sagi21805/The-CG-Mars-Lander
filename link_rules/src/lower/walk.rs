@@ -95,7 +95,7 @@ impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
     }
 }
 
-/// The path lowers with the scope seen from inside a repetition.
+/// The save lowers with the scope seen from inside a repetition.
 impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
     for Repeat<R, Ident<'s>>
 {
@@ -105,8 +105,10 @@ impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
         &self,
         scope: &mut S,
     ) -> Result<Repeat<R, S::Name>, SpannedError> {
+        let mut nested = scope.nested();
         Ok(Repeat {
-            path: self.path.lower(&mut scope.nested())?,
+            step: self.step.clone(),
+            save: self.save.map(|name| nested.save(name)).transpose()?,
             quantifier: self.quantifier,
         })
     }

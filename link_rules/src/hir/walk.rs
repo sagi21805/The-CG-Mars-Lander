@@ -33,27 +33,6 @@ pub(crate) struct AnchorOrigin(pub LinkSide);
 #[derive(Debug)]
 pub(crate) struct Path<R: LinkRelation, N>(pub Vec<Move<R, N>>);
 
-impl<R: LinkRelation, N> Path<R, N> {
-    /// Whether the path can finish without taking a step.
-    pub(crate) fn may_stay(&self) -> bool {
-        self.0.iter().all(|step| match step {
-            Move::Step(_) => false,
-            Move::Save(_) => true,
-            Move::Repeat(repeat) => repeat.may_stay(),
-        })
-    }
-
-    /// Whether some step of the path, repeated ones included, lands on
-    /// `side`.
-    pub(crate) fn steps_to(&self, side: LinkSide) -> bool {
-        self.0.iter().any(|step| match step {
-            Move::Step(step) => step.side == side,
-            Move::Save(_) => false,
-            Move::Repeat(repeat) => repeat.path.steps_to(side),
-        })
-    }
-}
-
 impl<R: LinkRelation, N> IntoIterator for Path<R, N> {
     type IntoIter = std::vec::IntoIter<Move<R, N>>;
     type Item = Move<R, N>;
@@ -74,12 +53,13 @@ pub(crate) enum Move<R: LinkRelation, N> {
     Step(Step<R>),
     /// Saves the current word to a name.
     Save(N),
-    /// Takes a path again and again.
+    /// Takes a step again and again.
     Repeat(Repeat<R, N>),
 }
 
-/// Follows a link that matches one of `links` from the current word, and
-/// lands on its `side`. The links are tried in list order.
+/// Follows the first link from the current word that matches one of
+/// `links`, and lands on its `side`. The patterns are tried in list
+/// order, then the word's links in linkage order.
 ///
 /// `[G | AN].L`
 #[derive(Debug, Clone)]
@@ -90,25 +70,17 @@ pub(crate) struct Step<R: LinkRelation> {
     pub side: LinkSide,
 }
 
-/// Greedy repetition.
+/// One step, taken while a link matches, or at most once for `?`.
 ///
-/// `([NN].L:quantity)*`
+/// `[NN].L:quantity*`
 #[derive(Debug)]
 pub(crate) struct Repeat<R: LinkRelation, N> {
-    /// What repeats.
-    pub path: Path<R, N>,
+    /// The step that repeats.
+    pub step: Step<R>,
+    /// Where each pass saves the word it lands on.
+    pub save: Option<N>,
     /// How many times.
     pub quantifier: Quantifier,
-}
-
-impl<R: LinkRelation, N> Repeat<R, N> {
-    /// Whether the repetition can finish without taking a step.
-    fn may_stay(&self) -> bool {
-        match self.quantifier {
-            Quantifier::Optional | Quantifier::Star => true,
-            Quantifier::Plus => self.path.may_stay(),
-        }
-    }
 }
 
 /// Which side of a link a step lands on.
@@ -120,24 +92,11 @@ pub(crate) enum LinkSide {
     Right,
 }
 
-/// How many times a path repeats.
+/// How many times a step repeats.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Quantifier {
     /// `?`, at most once.
     Optional,
     /// `*`, any number of times.
     Star,
-    /// `+`, at least once.
-    Plus,
-}
-
-impl Quantifier {
-    /// Whether the path may run more than once. `?` runs at most once,
-    /// so its path can't loop.
-    pub(crate) fn loops(self) -> bool {
-        match self {
-            Self::Optional => false,
-            Self::Star | Self::Plus => true,
-        }
-    }
 }

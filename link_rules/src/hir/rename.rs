@@ -104,7 +104,8 @@ impl<R: LinkRelation> Rename for Repeat<R, ConceptOutput> {
 
     fn renamed(&self, site: CallSite) -> Repeat<R, Capture> {
         Repeat {
-            path: self.path.renamed(site),
+            step: self.step.clone(),
+            save: self.save.map(|output| output.renamed(site)),
             quantifier: self.quantifier,
         }
     }

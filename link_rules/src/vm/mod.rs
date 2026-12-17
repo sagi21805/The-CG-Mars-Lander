@@ -1,7 +1,6 @@
-//! Runs the program over a linkage. A depth-first backtracker tries
-//! alternatives in priority order, so the first match it finds is the
-//! highest-priority one, and each starting link gives at most one
-//! relation.
+//! Runs the program over a linkage. Every step follows the first link
+//! that matches, in priority order, and the walk never goes back, so each
+//! starting link gives at most one relation.
 
 mod captures;
 mod linkage_graph;
@@ -37,18 +36,18 @@ impl<'l, L: Language> Matcher<'l, L> {
         }
     }
 
-    /// The words that `step` reaches from `word`, by its patterns in
-    /// list order, then in linkage order.
-    fn reached(
+    /// The first word `step` reaches from `word`, by its patterns in list
+    /// order, then in linkage order.
+    fn first_reached(
         &self,
         word: WordIndex,
         step: &Step<L::Relation>,
-    ) -> impl DoubleEndedIterator<Item = WordIndex> {
-        step.links.0.iter().flat_map(move |pattern| {
+    ) -> Option<WordIndex> {
+        step.links.0.iter().find_map(|pattern| {
             self.graph
                 .links_beside(word, step.side)
-                .filter(move |link| pattern.matches(link.label))
-                .map(move |link| link.word(step.side))
+                .find(|link| pattern.matches(link.label))
+                .map(|link| link.word(step.side))
         })
     }
 

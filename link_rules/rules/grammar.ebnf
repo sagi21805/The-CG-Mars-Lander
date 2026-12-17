@@ -7,19 +7,16 @@ concept    = "concept" ":" name block ;
 rule       = name "(" links ")" block "=>" relation ";" ;
 block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
 
-trip       = origin [ ":" name ] [ "->" sequence ] ;
+trip       = origin [ ":" name ] { "->" item } ;
 origin     = "^" side | "@" "origin" ;  (* rules use ^, concepts @origin *)
 
-sequence   = item { "->" item } ;
-item       = atom [ ":" name ] [ quantifier ] ;  (* x:a* repeats x:a *)
-atom       = step | group ;
+item       = step [ ":" name ] [ quantifier ] ;  (* x:a* repeats x:a *)
 step       = links side ;
-group      = "(" sequence ")" ;
 side       = ".L" | ".R" ;
 
 links      = "[" link { "|" link } "]" ;    (* list order is priority *)
 link       = upper { upper } { lower | "*" } [ "!" ] ;
-quantifier = "?" | "*" | "+" ;               (* greedy *)
+quantifier = "?" | "*" ;
 
 relation   = relation_name "(" argument { "," argument } ")" ;
 argument   = name "(" name ")" ;             (* concept(saved_word) *)
@@ -36,16 +33,19 @@ digit         = "0" | ... | "9" ;
      `[word]Δ_R X` (theory.pdf, §5.1, eq. 5.1 to 5.4). `[X | Y].L` follows
      an `X` or a `Y` link. `^.L` and `^.R` are the ends of the rule's
      starting link. `!` requires exactly that subscript.
-   - An atom is what a save and a quantifier apply to. It is a step, which
-     starts with `[`, or a group, which starts with `(` and holds a
-     sequence, such as `([D].L:quantity->[NN].L:quantity*)?`.
+   - A step follows the first link that matches, its patterns in list
+     order, then the word's links in linkage order. When no link matches,
+     the rule gives no relation from this starting link.
+   - `[X].L?` takes the step when a link matches and skips it otherwise.
+     `[X].L*` takes it for as long as a link matches. A walk never goes
+     back to a choice, so a step taken is kept.
    - A block holds the trips of a rule or a concept.
    - Every trip starts at an origin, so a walk always stands on a word.
      A rule's trips start at `^`, and a concept's at `@origin`, the
      word its caller passes. Only a save, not a quantifier, may follow
      an origin.
    - Trips run in written order. A list of links gives priority to the
-     link written first. Quantifiers are greedy.
+     link written first.
    - A rule's name holds one word, the last saved to it, and
      `concept(name)` starts the concept there. A concept's `words` and
      `quantity` collect every word saved to them, once each, in sentence
@@ -53,20 +53,14 @@ digit         = "0" | ... | "9" ;
      it.
    - A save must happen, so a name is saved outside every repetition.
      Only a concept's `words` and `quantity` may be saved inside one, and
-     such a save doesn't make the name surely saved. A rule that wants the
-     last word of `[X].R+` writes `([X].R+):a`.
+     such a save doesn't make the name surely saved.
    - A relation's concepts are walked after the rule's path, as if their
-     paths were written at its end, each with its own names. A starting
-     link gives at most one relation, from the first way through the
-     rule's walk and its concepts that matches, so a concept uses its
-     first match, and a concept that doesn't match makes the walk
-     backtrack.
+     paths were written at its end, each with its own names. A concept
+     that doesn't match means the starting link gives no relation.
    - Errors. An unknown link, concept or relation. A concept named before
      its declaration. Two declarations with one name. A wrong argument
      count. A rule that uses `@`. A name used on a path before it is
      saved. A name other than a concept's `words` and `quantity` saved
-     inside a repetition. A `*` or `+` whose path can pass without a
-     step, or whose steps go both `.L` and `.R`, because either may
-     never end. A concept that may not save `words`, saves to anything
-     but `words` and `quantity`, uses `^`, or starts a trip at anything
-     but `@origin`. *)
+     inside a repetition. A concept that may not save `words`, saves to
+     anything but `words` and `quantity`, uses `^`, or starts a trip at
+     anything but `@origin`. *)

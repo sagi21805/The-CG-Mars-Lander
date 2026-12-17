@@ -19,48 +19,31 @@ impl<R: LinkRelation> Program<R> {
         input.compile(self);
     }
 
-    /// Adds a `Split` whose targets `patch` fills in once they are known.
-    fn push_split(&mut self) -> InstructionId {
-        let id = self.next_id();
-        self.push(Instruction::Split(id, id))
-    }
-
-    /// The path, repeated as `quantifier` says. Every repetition is
-    /// greedy, so the path comes before the way past it.
+    /// The step, repeated as `quantifier` says.
+    ///
+    /// `[X].L:a? -> L1: step_or [X].L, L2 ; save a ; L2:`
+    /// `[X].L:a* -> L1: step_or [X].L, L2 ; save a ; jmp L1 ; L2:`
     fn repeat<S: SaveTarget>(
         &mut self,
-        Repeat { path, quantifier }: &Repeat<R, S>,
+        Repeat {
+            step,
+            save,
+            quantifier,
+        }: &Repeat<R, S>,
     ) {
-        match quantifier {
-            Quantifier::Optional => self.optional(path),
-            Quantifier::Star => self.star(path),
-            Quantifier::Plus => self.plus(path),
+        let step_or = self.next_id();
+        self.push(Instruction::StepOr(step.clone(), step_or));
+        if let Some(name) = save {
+            self.push(name.save());
         }
-    }
-
-    /// `x? -> split L1, L2 ; L1: x ; L2:`
-    fn optional<S: SaveTarget>(&mut self, path: &Path<R, S>) {
-        let split = self.push_split();
-        self._compile(path);
+        match quantifier {
+            Quantifier::Optional => {}
+            Quantifier::Star => {
+                self.push(Instruction::Jmp(step_or));
+            }
+        }
         let end = self.next_id();
-        self.patch(split, Instruction::Split(split.next(), end));
-    }
-
-    /// `x* -> L1: split L2, L3 ; L2: x ; jmp L1 ; L3:`
-    fn star<S: SaveTarget>(&mut self, path: &Path<R, S>) {
-        let split = self.push_split();
-        self._compile(path);
-        self.push(Instruction::Jmp(split));
-        let end = self.next_id();
-        self.patch(split, Instruction::Split(split.next(), end));
-    }
-
-    /// `x+ -> L1: x ; split L1, L2 ; L2:`
-    fn plus<S: SaveTarget>(&mut self, path: &Path<R, S>) {
-        let start = self.next_id();
-        self._compile(path);
-        let split = self.next_id();
-        self.push(Instruction::Split(start, split.next()));
+        self.set_target(step_or, end);
     }
 }
 

@@ -1,8 +1,8 @@
-//! A language's rules, compiled into one program. It is a Thompson NFA
-//! written as instructions for a backtracking VM, the way Russ Cox's
-//! "Regular Expression Matching: the Virtual Machine Approach" writes one.
-//! An instruction runs, then the next one does, unless it is a `Split`,
-//! a `Jmp` or an end.
+//! A language's rules, compiled into one deterministic program, written
+//! as instructions for a VM the way Russ Cox's "Regular Expression
+//! Matching: the Virtual Machine Approach" writes one. An instruction
+//! runs, then the next one does, unless it is a `StepOr` whose step finds
+//! no link, a `Jmp` or an end.
 
 use conceptual_graphs::FoundRelation;
 use link_grammar::{Language, LinkRelation, Linkage};
@@ -30,8 +30,7 @@ pub struct Program<R: LinkRelation> {
 impl<R: LinkRelation> Program<R> {
     /// The program for the rules in `source`, or the first error in them.
     /// It parses the file, lowers it into the checked HIR, then emits each
-    /// rule forwards, filling in a `Split` or a `Jmp` once it knows the
-    /// target.
+    /// rule forwards, setting a `StepOr`'s target once it is known.
     pub fn compile(source: &str) -> Result<Self, CompileError> {
         let rules = ParseStream::new(source)
             .parse::<File<R>>()
@@ -69,13 +68,18 @@ impl<R: LinkRelation> Program<R> {
         id
     }
 
-    /// Replaces the instruction at `id`, once its targets are known.
-    pub(crate) fn patch(
+    /// Points the `StepOr` at `id` to `target`, once it is known.
+    pub(crate) fn set_target(
         &mut self,
         id: InstructionId,
-        instruction: Instruction<R>,
+        target: InstructionId,
     ) {
-        self.instructions[id.index()] = instruction;
+        let Instruction::StepOr(_, otherwise) =
+            &mut self.instructions[id.index()]
+        else {
+            unreachable!("only a `StepOr` has its target set later");
+        };
+        *otherwise = target;
     }
 
     /// The relations the rules find in `linkage`, grouped by rule in file

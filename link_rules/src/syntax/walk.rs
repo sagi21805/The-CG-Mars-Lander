@@ -1,11 +1,11 @@
 //! A walk, read straight into the HIR's [`Walk`], with its origins in
 //! their final type and names where the saves go.
 
+use std::iter::once;
+
 use link_grammar::LinkRelation;
 
-use super::stream::{
-    Braced, Parenthesized, Parse, ParseStream, Punctuated,
-};
+use super::stream::{Braced, Parse, ParseStream, Punctuated};
 use super::token::Ident;
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
@@ -25,7 +25,7 @@ pub(super) fn block<'s, R: LinkRelation, O: Parse<'s>>(
     })
 }
 
-/// `origin [ ":" name ] [ "->" sequence ]`, starting at an `O`.
+/// `origin [ ":" name ] { "->" item }`, starting at an `O`.
 fn trip<'s, R: LinkRelation, O: Parse<'s>>(
     input: &mut ParseStream<'s>,
 ) -> Result<Trip<R, O, Ident<'s>>, SpannedError> {
@@ -34,8 +34,8 @@ fn trip<'s, R: LinkRelation, O: Parse<'s>>(
     if input.eat::<Token![:]>() {
         path.0.push(Move::Save(input.parse()?));
     }
-    if input.eat::<Token![->]>() {
-        path.0.extend(sequence(input)?);
+    while input.eat::<Token![->]>() {
+        path.0.extend(item(input)?);
     }
     Ok(Trip { origin, path })
 }
@@ -65,88 +65,40 @@ impl<'s> Parse<'s> for ConceptOrigin {
     }
 }
 
-/// `item { "->" item }`
-fn sequence<'s, R: LinkRelation>(
-    input: &mut ParseStream<'s>,
-) -> Result<Path<R, Ident<'s>>, SpannedError> {
-    Punctuated::<_, Token![->]>::parse_with(input, item)
-        .map(|items| items.into_iter().flatten().collect())
-}
-
-/// `atom [ ":" name ] [ quantifier ]`
+/// `step [ ":" name ] [ quantifier ]`. A quantifier repeats the save too.
+///
+/// `[X].L:a*` -> `Repeat { step: [X].L, save: Some(a), quantifier: Star }`
 fn item<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
 ) -> Result<Path<R, Ident<'s>>, SpannedError> {
-    atom(input)?.with_postfixes(input)
-}
-
-/// `step | group`, where a group is `"(" sequence ")"`. A group is its
-/// own path, as `(a)` is `a`.
-fn atom<'s, R: LinkRelation>(
-    input: &mut ParseStream<'s>,
-) -> Result<Path<R, Ident<'s>>, SpannedError> {
-    if let Some(step) = input.parse()? {
-        return Ok(Path(vec![Move::Step(step)]));
-    }
-    if let Some(Parenthesized(path)) =
-        Parenthesized::parse_optional_with(input, sequence)?
-    {
-        return Ok(path);
-    }
-    Err(input.error(ErrorKind::Expected("`[` or `(`")))
-}
-
-/// `links side`, if a `[` comes next.
-impl<'s, R: LinkRelation> Parse<'s> for Option<Step<R>> {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let Some(links) = input.parse()? else {
-            return Ok(None);
-        };
-        let side = input.parse()?;
-        Ok(Some(Step { links, side }))
-    }
-}
-
-impl<'s, R: LinkRelation> Path<R, Ident<'s>> {
-    /// This path with the save and the quantifier that may follow it.
-    /// The quantifier repeats the save too.
-    ///
-    /// `x:a*` -> `(x:a)*`
-    fn with_postfixes(
-        mut self,
-        input: &mut ParseStream<'s>,
-    ) -> Result<Self, SpannedError> {
-        if input.eat::<Token![:]>() {
-            self.0.push(Move::Save(input.parse()?));
-        }
-        let at = input.next_at();
-        let Some(quantifier) = input.parse::<Option<Quantifier>>()? else {
-            return Ok(self);
-        };
-        if quantifier.loops() {
-            if self.may_stay() {
-                return Err(SpannedError::new(
-                    at,
-                    ErrorKind::RepeatWithoutStep,
-                ));
-            }
-            if self.steps_to(LinkSide::Left)
-                && self.steps_to(LinkSide::Right)
-            {
-                return Err(SpannedError::new(
-                    at,
-                    ErrorKind::RepeatBothSides,
-                ));
-            }
-        }
-        Ok(Path(vec![Move::Repeat(Repeat {
-            path: self,
+    let step = input.parse()?;
+    let save = input
+        .eat::<Token![:]>()
+        .then(|| input.parse())
+        .transpose()?;
+    Ok(match input.parse::<Option<Quantifier>>()? {
+        Some(quantifier) => Path(vec![Move::Repeat(Repeat {
+            step,
+            save,
             quantifier,
-        })]))
+        })]),
+        None => {
+            once(Move::Step(step)).chain(save.map(Move::Save)).collect()
+        }
+    })
+}
+
+/// `links side`
+impl<'s, R: LinkRelation> Parse<'s> for Step<R> {
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
+        Ok(Self {
+            links: input.parse()?,
+            side: input.parse()?,
+        })
     }
 }
 
-/// `"?" | "*" | "+"`, if one comes next.
+/// `"?" | "*"`, if one comes next.
 impl<'s> Parse<'s> for Option<Quantifier> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         if input.eat::<Token![?]>() {
@@ -154,9 +106,6 @@ impl<'s> Parse<'s> for Option<Quantifier> {
         }
         if input.eat::<Token![*]>() {
             return Ok(Some(Quantifier::Star));
-        }
-        if input.eat::<Token![+]>() {
-            return Ok(Some(Quantifier::Plus));
         }
         Ok(None)
     }

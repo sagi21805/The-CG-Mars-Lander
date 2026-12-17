@@ -18,19 +18,6 @@ impl<'s, R: LinkRelation> Parse<'s> for Links<R> {
     }
 }
 
-/// Links, if a `[` comes next.
-impl<'s, R: LinkRelation> Parse<'s> for Option<Links<R>> {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let list: Option<Bracketed<Punctuated<_, Token![|]>>> =
-            input.parse()?;
-        Ok(
-            list.map(|Bracketed(links)| {
-                Links(links.into_iter().collect())
-            }),
-        )
-    }
-}
-
 impl<'s, R: LinkRelation> Parse<'s> for LinkPattern<R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         Self::from_word(input.parse()?)

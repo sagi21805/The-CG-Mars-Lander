@@ -1,4 +1,4 @@
-//! One walk from one starting link, as a depth-first backtracker.
+//! One walk from one starting link.
 
 use super::Matcher;
 use super::captures::Captures;
@@ -7,17 +7,14 @@ use crate::compiler::{Instruction, InstructionId, RuleEntry};
 use crate::hir::{LinkSide, Slot};
 use link_grammar::Language;
 
-/// One walk from one starting link, as a stack of untried positions. A
-/// choice puts aside the positions it doesn't take, and a path that fails
-/// takes the newest one instead.
+/// One walk from one starting link. Every step follows the first link
+/// that matches, so the walk never goes back.
 pub(super) struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'l, L>,
-    /// The positions not tried yet. The next one to try is last.
-    untried: Vec<Untried>,
     /// The word in each of the rule's slots.
     slots: Vec<Option<WordIndex>>,
-    /// The words the concept calls collected on the current path.
+    /// The words the concept calls collected.
     captures: Captures,
 }
 
@@ -35,14 +32,13 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         }
         Self {
             matcher,
-            untried: Vec::new(),
             slots,
             captures: Captures::default(),
         }
     }
 
-    /// What the first match from `at` captured, trying alternatives in
-    /// priority order.
+    /// What the walk from `at` captured, or `None` when a step finds no
+    /// link.
     pub(super) fn run(mut self, mut at: Position) -> Option<Captures> {
         let program = self.matcher.program;
         loop {
@@ -51,6 +47,21 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                     at.word = self.slots[slot.index()]
                         .expect("a slot is saved before it is read");
                     at.pc = at.pc.next();
+                }
+                Instruction::Step(step) => {
+                    at.word = self.matcher.first_reached(at.word, step)?;
+                    at.pc = at.pc.next();
+                }
+                Instruction::StepOr(step, otherwise) => {
+                    match self.matcher.first_reached(at.word, step) {
+                        Some(word) => {
+                            at = Position {
+                                pc: at.pc.next(),
+                                word,
+                            }
+                        }
+                        None => at.pc = *otherwise,
+                    }
                 }
                 Instruction::Save(slot) => {
                     self.slots[slot.index()] = Some(at.word);
@@ -61,57 +72,13 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                     at.pc = at.pc.next();
                 }
                 Instruction::Jmp(target) => at.pc = *target,
-                Instruction::Step(step) => {
-                    let pc = at.pc.next();
-                    let matcher = self.matcher;
-                    // Reversed, so the first word reached is tried first.
-                    self.put_aside(
-                        matcher
-                            .reached(at.word, step)
-                            .rev()
-                            .map(|word| Position { pc, word }),
-                    );
-                    at = self.backtrack()?;
-                }
-                Instruction::Split(first, second) => {
-                    self.put_aside([Position { pc: *second, ..at }]);
-                    at.pc = *first;
-                }
                 Instruction::Match => return Some(self.captures),
             }
         }
     }
-
-    /// Puts `positions` on the stack, so the last one is tried next.
-    fn put_aside(
-        &mut self,
-        positions: impl IntoIterator<Item = Position>,
-    ) {
-        let captures = self.captures.count();
-        self.untried.extend(
-            positions.into_iter().map(|at| Untried { at, captures }),
-        );
-    }
-
-    /// The newest untried position, with the captures cut back to its
-    /// path. `None` once every position failed.
-    fn backtrack(&mut self) -> Option<Position> {
-        let Untried { at, captures } = self.untried.pop()?;
-        self.captures.keep_first(captures);
-        Some(at)
-    }
 }
 
-/// A position put aside at a choice, with how many captures its path had.
-#[derive(Debug, Clone, Copy)]
-struct Untried {
-    /// Where the path continues.
-    at: Position,
-    /// How many captures the path had made before the choice.
-    captures: usize,
-}
-
-/// Where one path of the walk stands.
+/// Where the walk stands.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Position {
     /// The next instruction to run.
