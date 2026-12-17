@@ -1,6 +1,6 @@
 //! Turns a parsed file into the checked HIR. [`Lower`] turns a rule's
-//! names into slots and a concept's into its outputs, and each concept a
-//! relation calls is inlined into its rule.
+//! names into slots and a concept's into its outputs, and a relation
+//! calls each concept by its index.
 
 mod concept_scope;
 mod rule_scope;
@@ -12,7 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::{ConceptCall, ConceptOrigin, ConceptOutput, Rule, Walk};
+use crate::hir::{
+    CheckedFile, ConceptCall, ConceptIndex, ConceptOrigin, ConceptOutput,
+    Rule, Walk,
+};
 use crate::syntax::{
     Argument, Declaration, File, Ident, ItemConcept, ItemRule,
 };
@@ -24,9 +27,11 @@ use walk::Lower;
 pub(crate) struct Lowering<'s, R: LinkRelation> {
     /// The names of the rules and concepts.
     declared: BTreeSet<&'s str>,
-    /// The walk of each concept, for the rules below to call. A
+    /// Each concept's index, by name, for the rules below to call. A
     /// `BTreeMap`, so nothing depends on hash order.
-    concepts: BTreeMap<&'s str, Walk<R, ConceptOrigin, ConceptOutput>>,
+    concept_names: BTreeMap<&'s str, ConceptIndex>,
+    /// Each concept's walk, by index.
+    concepts: Vec<Walk<R, ConceptOrigin, ConceptOutput>>,
 }
 
 impl<'s, R: LinkRelation> Lowering<'s, R> {
@@ -34,7 +39,8 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
     pub(crate) fn new() -> Self {
         Self {
             declared: BTreeSet::new(),
-            concepts: BTreeMap::new(),
+            concept_names: BTreeMap::new(),
+            concepts: Vec::new(),
         }
     }
 
@@ -47,11 +53,12 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         Ok(())
     }
 
-    /// The rules of `file`. Each declaration sees the ones above it.
+    /// The concepts and rules of `file`. Each declaration sees the ones
+    /// above it.
     pub(crate) fn file(
         mut self,
         file: File<'s, R>,
-    ) -> Result<Vec<Rule<R>>, SpannedError> {
+    ) -> Result<CheckedFile<R>, SpannedError> {
         let mut rules = Vec::new();
         for declaration in file.declarations {
             match declaration {
@@ -59,7 +66,10 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
                 Declaration::Rule(item) => rules.push(self.rule(item)?),
             }
         }
-        Ok(rules)
+        Ok(CheckedFile {
+            concepts: self.concepts,
+            rules,
+        })
     }
 
     /// Keeps the walk of a concept, which has to save `words`.
@@ -75,7 +85,9 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
             let kind = ErrorKind::ConceptWithoutWords(name);
             return Err(SpannedError::new(item.name.at, kind));
         }
-        self.concepts.insert(item.name.text, body);
+        let index = ConceptIndex::new(self.concepts.len());
+        self.concept_names.insert(item.name.text, index);
+        self.concepts.push(body);
         Ok(())
     }
 
@@ -90,7 +102,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         let walk = item.walk.lower(&mut scope)?;
         let relation = item
             .relation
-            .try_map(|argument| self.argument(argument, &mut scope))?;
+            .try_map(|argument| self.argument(argument, &scope))?;
         Ok(Rule {
             anchor: item.anchor,
             walk,
@@ -103,14 +115,14 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
     fn argument(
         &self,
         argument: Argument<'s>,
-        scope: &mut RuleScope<'s>,
-    ) -> Result<ConceptCall<R>, SpannedError> {
-        let concept = argument.concept;
-        let Some(body) = self.concepts.get(concept.text) else {
-            let kind = ErrorKind::UnknownConcept(concept.text.to_owned());
-            return Err(SpannedError::new(concept.at, kind));
+        scope: &RuleScope<'s>,
+    ) -> Result<ConceptCall, SpannedError> {
+        let name = argument.concept;
+        let Some(&concept) = self.concept_names.get(name.text) else {
+            let kind = ErrorKind::UnknownConcept(name.text.to_owned());
+            return Err(SpannedError::new(name.at, kind));
         };
         let word = scope.read(argument.word)?;
-        Ok(scope.concept_call(body, word))
+        Ok(ConceptCall { concept, word })
     }
 }

@@ -7,7 +7,9 @@
 use conceptual_graphs::FoundRelation;
 use link_grammar::{Language, LinkRelation, Linkage};
 
-use crate::compiler::{Compile, Instruction, InstructionId, RuleEntry};
+use crate::compiler::{
+    Compile, ConceptEntry, Instruction, InstructionId, RuleEntry,
+};
 use crate::error::CompileError;
 use crate::lower::Lowering;
 use crate::syntax::{File, ParseStream};
@@ -21,8 +23,11 @@ use crate::vm::Matcher;
 /// ```
 #[derive(Debug)]
 pub struct Program<R: LinkRelation> {
-    /// Every rule, one after the other.
+    /// Every concept's trips, then every rule, one after the other.
     instructions: Vec<Instruction<R>>,
+    /// Where each concept's trips begin, by
+    /// [`ConceptIndex`](crate::hir::ConceptIndex).
+    pub(crate) concepts: Vec<ConceptEntry>,
     /// Where each rule begins, in file order.
     pub(crate) rules: Vec<RuleEntry<R>>,
 }
@@ -30,17 +35,19 @@ pub struct Program<R: LinkRelation> {
 impl<R: LinkRelation> Program<R> {
     /// The program for the rules in `source`, or the first error in them.
     /// It parses the file, lowers it into the checked HIR, then emits each
-    /// rule forwards, setting a `StepOr`'s target once it is known.
+    /// concept and rule forwards, setting a `StepOr`'s target once it is
+    /// known.
     pub fn compile(source: &str) -> Result<Self, CompileError> {
-        let rules = ParseStream::new(source)
+        let file = ParseStream::new(source)
             .parse::<File<R>>()
             .and_then(|file| Lowering::new().file(file))
             .map_err(|error| CompileError::new(source, error))?;
         let mut program = Self {
             instructions: Vec::new(),
+            concepts: Vec::new(),
             rules: Vec::new(),
         };
-        rules.as_slice().compile(&mut program);
+        file.compile(&mut program);
         // An optimisation pass would go here, as `program.optimise()`.
         Ok(program)
     }

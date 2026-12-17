@@ -7,16 +7,25 @@ use link_grammar::LinkRelation;
 
 use crate::Program;
 use crate::hir::{
-    ConceptCall, Move, Path, Quantifier, Repeat, Rule, Slot, Trip, Walk,
+    AnchorOrigin, CheckedFile, ConceptOrigin, ConceptOutput, Move, Path,
+    Quantifier, Repeat, Rule, Slot, Trip, Walk,
 };
 pub(crate) use instruction::{
-    Instruction, InstructionId, RuleEntry, SaveTarget,
+    ConceptEntry, Instruction, InstructionId, RuleEntry, SaveTarget,
 };
 
 impl<R: LinkRelation> Program<R> {
     /// Adds `input`'s instructions after the ones already there.
     fn _compile<T: Compile<R> + ?Sized>(&mut self, input: &T) {
         input.compile(self);
+    }
+
+    /// A trip's path, then `match`. Returns where it begins.
+    fn trip<S: SaveTarget>(&mut self, path: &Path<R, S>) -> InstructionId {
+        let entry = self.next_id();
+        self._compile(path);
+        self.push(Instruction::Match);
+        entry
     }
 
     /// The step, repeated as `quantifier` says.
@@ -62,46 +71,57 @@ impl<R: LinkRelation, T: Compile<R>> Compile<R> for [T] {
     }
 }
 
-/// `walk ; concept1 ; concept2 ; match`, then the rule's entry. The
-/// walk comes first, so every `Save` runs before a concept's `Origin`
-/// reads its slot.
+/// The concepts, then the rules, so a rule's entry follows the concepts
+/// it calls.
+impl<R: LinkRelation> Compile<R> for CheckedFile<R> {
+    fn compile(&self, program: &mut Program<R>) {
+        program._compile(self.concepts.as_slice());
+        program._compile(self.rules.as_slice());
+    }
+}
+
+/// Each trip once, then the concept's entry. A trip has no `Origin`,
+/// because the call gives its word.
+impl<R: LinkRelation> Compile<R>
+    for Walk<R, ConceptOrigin, ConceptOutput>
+{
+    fn compile(&self, program: &mut Program<R>) {
+        let trips = self
+            .trips
+            .iter()
+            .map(|trip| program.trip(&trip.path))
+            .collect();
+        program.concepts.push(ConceptEntry { trips });
+    }
+}
+
+/// `walk ; match`, then the rule's entry, which keeps the concept each
+/// field calls. The matcher runs the calls after the walk, so every
+/// `Save` runs before a call reads its slot.
 impl<R: LinkRelation> Compile<R> for Rule<R> {
     fn compile(&self, program: &mut Program<R>) {
         let start = program.next_id();
         program._compile(&self.walk);
-        self.relation
-            .arguments()
-            .into_iter()
-            .for_each(|call| program._compile(call));
         program.push(Instruction::Match);
         program.rules.push(RuleEntry {
             anchor: self.anchor.clone(),
             start,
             slots: self.slots,
-            output: self.relation.as_ref().map(|call| call.id),
+            calls: self.relation,
         });
     }
 }
 
-/// The concept's walk. The rule's entry reads its captures by its id.
-impl<R: LinkRelation> Compile<R> for ConceptCall<R> {
-    fn compile(&self, program: &mut Program<R>) {
-        program._compile(&self.walk);
-    }
-}
-
-impl<R: LinkRelation, O: Into<Slot> + Copy, S: SaveTarget> Compile<R>
-    for Walk<R, O, S>
-{
+impl<R: LinkRelation> Compile<R> for Walk<R, AnchorOrigin, Slot> {
     fn compile(&self, program: &mut Program<R>) {
         program._compile(self.trips.as_slice());
     }
 }
 
 /// The origin's slot, then the path.
-impl<R: LinkRelation, O: Into<Slot> + Copy, S: SaveTarget> Compile<R>
-    for Trip<R, O, S>
-{
+///
+/// `^.L:subj` -> `origin 0 ; save 2`
+impl<R: LinkRelation> Compile<R> for Trip<R, AnchorOrigin, Slot> {
     fn compile(&self, program: &mut Program<R>) {
         program.push(Instruction::Origin(self.origin.into()));
         program._compile(&self.path);

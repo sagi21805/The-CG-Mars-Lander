@@ -1,10 +1,10 @@
 //! The instructions a program is made of, and what the matcher needs to
-//! start each rule.
+//! start each rule and each concept.
 
 use conceptual_graphs::ConceptualRelation;
 use link_grammar::LinkRelation;
 
-use crate::hir::{CallId, Capture, Links, Slot, Step};
+use crate::hir::{ConceptCall, ConceptOutput, Links, Slot, Step};
 
 /// What the matcher needs to try one rule.
 #[derive(Debug)]
@@ -15,9 +15,17 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
     pub start: InstructionId,
     /// How many slots the walk uses, the anchor's included.
     pub slots: u16,
-    /// The relation the rule builds once its walk matches, with the call
-    /// whose captures hold each field's concept.
-    pub output: ConceptualRelation<CallId>,
+    /// The relation the rule builds once its walk matches, with the
+    /// concept each field calls.
+    pub calls: ConceptualRelation<ConceptCall>,
+}
+
+/// Where each of a concept's trips begins. Every trip starts at the word
+/// the call gives.
+#[derive(Debug)]
+pub(crate) struct ConceptEntry {
+    /// Each trip's first instruction, in written order.
+    pub trips: Vec<InstructionId>,
 }
 
 /// One instruction of the program.
@@ -39,11 +47,12 @@ pub(crate) enum Instruction<R: LinkRelation> {
     /// Every `Save` runs before an `Origin` reads its slot. A pass must
     /// keep this.
     Save(Slot),
-    /// Adds the current word to a concept call's output.
-    Capture(Capture),
+    /// Adds the current word to an output of the concept call that is
+    /// running.
+    Capture(ConceptOutput),
     /// Continues at another instruction.
     Jmp(InstructionId),
-    /// The rule's walk succeeded, its concepts' walks included.
+    /// The rule's walk, or one of a concept's trips, succeeded.
     Match,
 }
 
@@ -80,7 +89,7 @@ impl SaveTarget for Slot {
     }
 }
 
-impl SaveTarget for Capture {
+impl SaveTarget for ConceptOutput {
     fn save<R: LinkRelation>(self) -> Instruction<R> {
         Instruction::Capture(self)
     }

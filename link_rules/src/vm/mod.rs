@@ -2,17 +2,19 @@
 //! that matches, in priority order, and the walk never goes back, so each
 //! starting link gives at most one relation.
 
-mod captures;
+mod concept_words;
 mod linkage_graph;
 mod walk;
+
+use std::collections::BTreeSet;
 
 use conceptual_graphs::{Concept, Context, FoundRelation};
 use link_grammar::{Language, Linkage, Word};
 
 use crate::Program;
 use crate::compiler::RuleEntry;
-use crate::hir::{CallId, Capture, ConceptOutput, LinkSide, Step};
-use captures::Captures;
+use crate::hir::{LinkSide, Step};
+use concept_words::ConceptWords;
 use linkage_graph::{LinkNode, LinkageGraph, WordIndex};
 use walk::{Position, Walk};
 
@@ -78,37 +80,29 @@ impl<'l, L: Language> Matcher<'l, L> {
             pc: rule.start,
             word: link.word(LinkSide::Left),
         };
-        let captures = Walk::new(self, rule, link).run(start)?;
-        Some(rule.output.map(|call| self.concept(call, &captures)))
+        let mut walk = Walk::new(self, rule, link);
+        walk.run(start)?;
+        let found =
+            rule.calls.try_map(|call| walk.call(call).ok_or(())).ok()?;
+        Some(found.map(|words| self.concept(&words)))
     }
 
-    /// The concept that `call` captured.
-    fn concept(
-        &self,
-        call: CallId,
-        captures: &Captures,
-    ) -> Concept<'l, L> {
-        let output = |output| Capture { call, output };
+    /// The concept whose words a call collected.
+    fn concept(&self, found: &ConceptWords) -> Concept<'l, L> {
         Concept {
-            words: self.words_in(captures, output(ConceptOutput::Words)),
+            words: self.words(&found.words),
             context: Context {
-                quantity: self
-                    .words_in(captures, output(ConceptOutput::Quantity)),
+                quantity: self.words(&found.quantity),
                 ..Context::default()
             },
         }
     }
 
-    /// The words added to `capture`, in sentence order.
-    fn words_in(
-        &self,
-        captures: &Captures,
-        capture: Capture,
-    ) -> Vec<Word<'l, L>> {
-        captures
-            .words(capture)
-            .into_iter()
-            .map(|index| self.graph.word(index).word)
+    /// The words at `indices`, in sentence order.
+    fn words(&self, indices: &BTreeSet<WordIndex>) -> Vec<Word<'l, L>> {
+        indices
+            .iter()
+            .map(|&index| self.graph.word(index).word)
             .collect()
     }
 }

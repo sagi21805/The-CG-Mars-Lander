@@ -3,13 +3,11 @@
 //! origin and a path, and a path is moves, each a step, a save or a
 //! repetition. The parser builds walks with names. In the checked
 //! form, which the compiler reads, a rule's names are slots, a concept
-//! saves to its [`ConceptOutput`]s, and every concept a relation names
-//! is inlined into its rule, starting at the caller's slot and saving to
-//! the call's [`Capture`]s.
+//! saves to its [`ConceptOutput`]s, and each concept is kept once, which
+//! a rule's relation calls by its [`ConceptIndex`].
 
 mod concept;
 mod link_pattern;
-mod rename;
 mod walk;
 
 use conceptual_graphs::ConceptualRelation;
@@ -19,11 +17,19 @@ pub(crate) use concept::{ConceptOrigin, ConceptOutput};
 pub(crate) use link_pattern::{
     LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
 };
-pub(crate) use rename::{CallSite, Rename};
 pub(crate) use walk::{
     AnchorOrigin, LinkSide, Move, Path, Quantifier, Repeat, Step, Trip,
     Walk,
 };
+
+/// A checked file, with each concept once and the rules that call them.
+#[derive(Debug)]
+pub(crate) struct CheckedFile<R: LinkRelation> {
+    /// Each concept's walk, by [`ConceptIndex`].
+    pub concepts: Vec<Walk<R, ConceptOrigin, ConceptOutput>>,
+    /// The rules, in file order.
+    pub rules: Vec<Rule<R>>,
+}
 
 /// A rule with every name lowered to a slot, and the relation it builds.
 #[derive(Debug)]
@@ -32,21 +38,39 @@ pub(crate) struct Rule<R: LinkRelation> {
     pub anchor: Links<R>,
     /// The written walk.
     pub walk: Walk<R, AnchorOrigin, Slot>,
-    /// The relation, with the concept of each field, walked after `walk`
-    /// in field order.
-    pub relation: ConceptualRelation<ConceptCall<R>>,
+    /// The relation, with the concept each field calls, walked after
+    /// `walk` in field order.
+    pub relation: ConceptualRelation<ConceptCall>,
     /// How many slots the walk uses, the anchor's included.
     pub slots: u16,
 }
 
-/// A concept inlined into a rule.
-#[derive(Debug)]
-pub(crate) struct ConceptCall<R: LinkRelation> {
-    /// The concept's walk, starting at the caller's slot and saving to
-    /// the call's captures.
-    pub walk: Walk<R, Slot, Capture>,
-    /// The call, which names its captures.
-    pub id: CallId,
+/// A call of a concept from a rule's saved word.
+///
+/// `noun(subj)` -> noun's index, subj's slot
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ConceptCall {
+    /// The concept.
+    pub concept: ConceptIndex,
+    /// The slot its `@origin` reads.
+    pub word: Slot,
+}
+
+/// A concept's position in the file, in declaration order.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ConceptIndex(u16);
+
+impl ConceptIndex {
+    /// The concept at `index`.
+    pub(crate) fn new(index: usize) -> Self {
+        Self(
+            u16::try_from(index)
+                .expect("a file declares fewer than 65536 concepts"),
+        )
+    }
+
+    /// The position in the file's concepts.
+    pub(crate) fn index(self) -> usize { usize::from(self.0) }
 }
 
 /// A place in a rule's walk that holds one word, so the matcher never
@@ -85,22 +109,4 @@ impl From<AnchorOrigin> for Slot {
     fn from(AnchorOrigin(side): AnchorOrigin) -> Self {
         Self::anchor(side)
     }
-}
-
-/// A concept call's position in its rule, in field order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CallId(u16);
-
-impl CallId {
-    /// The call at `index`.
-    pub(crate) fn new(index: u16) -> Self { Self(index) }
-}
-
-/// One output of one concept call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Capture {
-    /// The call.
-    pub call: CallId,
-    /// Which of its outputs.
-    pub output: ConceptOutput,
 }
