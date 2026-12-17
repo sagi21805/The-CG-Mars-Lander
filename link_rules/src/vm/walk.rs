@@ -4,7 +4,7 @@ use super::Matcher;
 use super::captures::Captures;
 use super::linkage_graph::{LinkNode, WordIndex};
 use crate::compiler::{Instruction, InstructionId};
-use crate::hir::{Origin, Slot};
+use crate::hir::{LinkSide, Slot};
 use link_grammar::Language;
 
 /// One walk from one starting link, as a stack of untried positions. A
@@ -13,8 +13,6 @@ use link_grammar::Language;
 pub(super) struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'l, L>,
-    /// The starting link, for `^.L` and `^.R`.
-    anchor: &'m LinkNode<L::Relation>,
     /// The positions not tried yet. The next one to try is last.
     untried: Vec<Untried>,
     /// What the current path has saved.
@@ -22,16 +20,20 @@ pub(super) struct Walk<'m, 'l, L: Language> {
 }
 
 impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
-    /// A walk over `matcher`'s linkage from `anchor`.
+    /// A walk over `matcher`'s linkage from `link`, with the link's sides
+    /// saved to their slots.
     pub(super) fn new(
         matcher: &'m Matcher<'l, L>,
-        anchor: &'m LinkNode<L::Relation>,
+        link: &LinkNode<L::Relation>,
     ) -> Self {
+        let mut captures = Captures::default();
+        for side in [LinkSide::Left, LinkSide::Right] {
+            captures.save(Slot::anchor(side), link.word(side));
+        }
         Self {
             matcher,
-            anchor,
             untried: Vec::new(),
-            captures: Captures::default(),
+            captures,
         }
     }
 
@@ -41,8 +43,11 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         let program = self.matcher.program;
         loop {
             match program.instruction(at.pc) {
-                Instruction::Origin(origin) => {
-                    at.word = self.origin_word(*origin);
+                Instruction::Origin(slot) => {
+                    at.word = self
+                        .captures
+                        .last(*slot)
+                        .expect("lowering checked that the name is saved");
                     at.pc = at.pc.next();
                 }
                 Instruction::Save(slot) => {
@@ -68,17 +73,6 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                 }
                 Instruction::Match => return Some(self.captures),
             }
-        }
-    }
-
-    /// The word `origin` goes to.
-    fn origin_word(&self, origin: Origin<Slot>) -> WordIndex {
-        match origin {
-            Origin::Anchor(side) => self.anchor.word(side),
-            Origin::Saved(slot) => self
-                .captures
-                .last(slot)
-                .expect("lowering checked that the name is saved"),
         }
     }
 

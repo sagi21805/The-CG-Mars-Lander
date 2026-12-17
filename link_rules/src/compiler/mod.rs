@@ -99,16 +99,20 @@ impl<R: LinkRelation> Compile<R> for ConceptCall<R> {
     }
 }
 
-impl<R: LinkRelation> Compile<R> for Walk<R, Slot> {
+impl<R: LinkRelation, O: Into<Slot> + Copy> Compile<R>
+    for Walk<R, O, Slot>
+{
     fn compile(&self, program: &mut Program<R>) {
         program._compile(self.trips.as_slice());
     }
 }
 
-/// The origin, then the path.
-impl<R: LinkRelation> Compile<R> for Trip<R, Slot> {
+/// The origin's slot, then the path.
+impl<R: LinkRelation, O: Into<Slot> + Copy> Compile<R>
+    for Trip<R, O, Slot>
+{
     fn compile(&self, program: &mut Program<R>) {
-        program.push(Instruction::Origin(self.origin));
+        program.push(Instruction::Origin(self.origin.into()));
         program._compile(&self.path);
     }
 }

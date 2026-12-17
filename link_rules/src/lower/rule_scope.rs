@@ -3,15 +3,18 @@
 use link_grammar::LinkRelation;
 
 use super::scope::Scope;
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    ConceptCall, ConceptParameters, ConceptSlots, Rename, Slot, Walk,
+    CallSite, ConceptCall, ConceptOrigin, ConceptOutput, ConceptSlots,
+    Rename, Slot, Walk,
 };
+use crate::syntax::Ident;
 
 /// A rule's names, each a slot. A name gets its slot when it is saved
 /// outside every repetition, so every name the rule has is saved.
 pub(super) struct RuleScope<'s> {
-    /// Slot `i` is named `names[i]`. A concept call's slots have no name.
+    /// Name `i` is in `Slot::named(i)`. A concept call's slots have no
+    /// name.
     names: Vec<Option<&'s str>>,
 }
 
@@ -24,36 +27,48 @@ impl<'s> RuleScope<'s> {
         self.names
             .iter()
             .position(|known| *known == Some(name))
-            .map(Slot::new)
+            .map(Slot::named)
     }
 
     /// The next slot, named `name`.
     fn new_slot(&mut self, name: Option<&'s str>) -> Slot {
         self.names.push(name);
-        Slot::new(self.names.len() - 1)
+        Slot::named(self.names.len() - 1)
     }
 
-    /// A call of the concept whose walk is `concept`, from the word saved
-    /// to `word`. The concept's parameter becomes `word`, and its `words`
-    /// and `quantity` get new slots after the rule's.
+    /// The slot that `concept(name)` starts from.
+    pub(super) fn read(
+        &self,
+        name: Ident<'s>,
+    ) -> Result<Slot, SpannedError> {
+        self.slot_named(name.text).ok_or_else(|| {
+            let kind = ErrorKind::UnsavedName(name.text.to_owned());
+            SpannedError::new(name.at, kind)
+        })
+    }
+
+    /// A call of the concept whose walk is `concept`, from the word in
+    /// `word`. Its `@origin` becomes `word`, and its `words` and
+    /// `quantity` get new slots after the rule's.
     ///
-    /// `noun(subj)` -> noun's walk with head -> subj, words -> words',
+    /// `noun(subj)` -> noun's walk from subj's slot, with words -> words',
     /// quantity -> quantity'
     pub(super) fn concept_call<R: LinkRelation>(
         &mut self,
-        concept: &Walk<R, ConceptParameters>,
+        concept: &Walk<R, ConceptOrigin, ConceptOutput>,
         word: Slot,
     ) -> ConceptCall<R> {
         let slots = ConceptSlots {
             words: self.new_slot(None),
             quantity: self.new_slot(None),
         };
-        let walk = concept.renamed(&|parameter| match parameter {
-            ConceptParameters::Parameter => word,
-            ConceptParameters::Words => slots.words,
-            ConceptParameters::Quantity => slots.quantity,
-        });
-        ConceptCall { walk, slots }
+        ConceptCall {
+            walk: concept.renamed(CallSite {
+                word,
+                outputs: slots,
+            }),
+            slots,
+        }
     }
 }
 
@@ -70,12 +85,5 @@ impl<'s> Scope<'s> for RuleScope<'s> {
     /// An error, because a rule saves only outside every repetition.
     fn save_nested(&self, name: &'s str) -> Result<Slot, ErrorKind> {
         Err(ErrorKind::NestedSave(name.to_owned()))
-    }
-
-    /// The slot that `concept(name)` reads, because a rule's trips start
-    /// only at `^`.
-    fn read(&self, name: &'s str) -> Result<Slot, ErrorKind> {
-        self.slot_named(name)
-            .ok_or_else(|| ErrorKind::UnsavedName(name.to_owned()))
     }
 }

@@ -1,5 +1,5 @@
-//! A walk, read straight into the HIR's [`Walk`], with names where the
-//! slots go.
+//! A walk, read straight into the HIR's [`Walk`], with its origins in
+//! their final type and names where the saves go.
 
 use link_grammar::LinkRelation;
 
@@ -9,17 +9,14 @@ use super::stream::{
 use super::token::Ident;
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    LinkSide, Move, Origin, Path, Quantifier, Repeat, Step, Trip, Walk,
+    AnchorOrigin, ConceptOrigin, LinkSide, Move, Path, Quantifier, Repeat,
+    Step, Trip, Walk,
 };
 
 /// `"{" trip { "," trip } "}"`, whose trips start at an `O`.
-pub(super) fn block<
-    's,
-    R: LinkRelation,
-    O: Parse<'s> + Into<Origin<Ident<'s>>>,
->(
+pub(super) fn block<'s, R: LinkRelation, O: Parse<'s>>(
     input: &mut ParseStream<'s>,
-) -> Result<Walk<R, Ident<'s>>, SpannedError> {
+) -> Result<Walk<R, O, Ident<'s>>, SpannedError> {
     let Braced(trips) = Braced::parse_with(input, |input| {
         Punctuated::<_, Token![,]>::parse_with(input, trip::<R, O>)
     })?;
@@ -29,10 +26,10 @@ pub(super) fn block<
 }
 
 /// `origin [ ":" name ] [ "->" sequence ]`, starting at an `O`.
-fn trip<'s, R: LinkRelation, O: Parse<'s> + Into<Origin<Ident<'s>>>>(
+fn trip<'s, R: LinkRelation, O: Parse<'s>>(
     input: &mut ParseStream<'s>,
-) -> Result<Trip<R, Ident<'s>>, SpannedError> {
-    let origin = input.parse::<O>()?.into();
+) -> Result<Trip<R, O, Ident<'s>>, SpannedError> {
+    let origin = input.parse()?;
     let mut path = Path(Vec::new());
     if input.eat::<Token![:]>() {
         path.0.push(Move::Save(input.parse()?));
@@ -45,8 +42,6 @@ fn trip<'s, R: LinkRelation, O: Parse<'s> + Into<Origin<Ident<'s>>>>(
 
 /// `"^" side`, the only origin a rule has, because it reads saved words
 /// only through the concepts its relation calls.
-pub(super) struct AnchorOrigin(LinkSide);
-
 impl<'s> Parse<'s> for AnchorOrigin {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         input.parse::<Token![^]>()?;
@@ -54,29 +49,19 @@ impl<'s> Parse<'s> for AnchorOrigin {
     }
 }
 
-impl From<AnchorOrigin> for Origin<Ident<'_>> {
-    fn from(AnchorOrigin(side): AnchorOrigin) -> Self {
-        Self::Anchor(side)
-    }
-}
-
-/// `"@" name`, the only origin a concept has, because it has no starting
-/// link.
-pub(super) struct SavedOrigin<'s>(Ident<'s>);
-
-impl<'s> Parse<'s> for SavedOrigin<'s> {
+/// `"@" "origin"`, the only origin a concept has, because it has no
+/// starting link.
+impl<'s> Parse<'s> for ConceptOrigin {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         if input.peek::<Token![^]>() {
             return Err(input.error(ErrorKind::AnchorInConcept));
         }
         input.parse::<Token![@]>()?;
-        input.parse().map(Self)
-    }
-}
-
-impl<'s> From<SavedOrigin<'s>> for Origin<Ident<'s>> {
-    fn from(SavedOrigin(name): SavedOrigin<'s>) -> Self {
-        Self::Saved(name)
+        let name: Ident = input.parse()?;
+        (name.text == "origin").then_some(Self).ok_or_else(|| {
+            let kind = ErrorKind::ConceptOrigin(name.text.to_owned());
+            SpannedError::new(name.at, kind)
+        })
     }
 }
 

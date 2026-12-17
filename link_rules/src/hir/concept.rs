@@ -1,20 +1,21 @@
-//! The names a concept's walk uses.
+//! The fixed names a concept's walk uses.
 
-/// What a concept's walk names, its input and its outputs. A call
-/// replaces each with a slot of the rule.
+/// `@origin`, the caller's word, where each of a concept's trips starts.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ConceptOrigin;
+
+/// What a concept collects words into. A call adds each word saved to
+/// it to the call's captures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ConceptParameters {
-    /// The caller's word, named by the concept's parameter.
-    Parameter,
+pub(crate) enum ConceptOutput {
     /// `words`, the words that name the concept.
     Words,
     /// `quantity`, the words that count it.
     Quantity,
 }
 
-/// An output, `words` or `quantity`, by its name. The parameter has no
-/// fixed name, so it never parses. The error gives the name back.
-impl<'a> TryFrom<&'a str> for ConceptParameters {
+/// An output by its name. The error gives the name back.
+impl<'a> TryFrom<&'a str> for ConceptOutput {
     type Error = &'a str;
 
     fn try_from(name: &'a str) -> Result<Self, &'a str> {

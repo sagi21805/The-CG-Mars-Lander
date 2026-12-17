@@ -1,7 +1,7 @@
 //! A rules file as written, and how each of its parts reads itself, in the
 //! order of `rules/grammar.ebnf`. Declarations have their own types. A
 //! walk is read straight into the HIR's [`Walk`](crate::hir::Walk), with
-//! names where the slots go.
+//! its origins in their final type and names where the saves go.
 //!
 //! Parsing checks what one node can tell alone. [`lower`](crate::lower)
 //! checks the rest.

@@ -6,9 +6,9 @@ use link_grammar::LinkRelation;
 
 use super::stream::{Parenthesized, Parse, ParseStream, Punctuated};
 use super::token::{Ident, UpperWord};
-use super::walk::{AnchorOrigin, SavedOrigin, block};
+use super::walk::block;
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::{Links, Walk};
+use crate::hir::{AnchorOrigin, ConceptOrigin, Links, Walk};
 
 /// `{ concept | rule }`
 pub(crate) struct File<'s, R: LinkRelation> {
@@ -46,14 +46,12 @@ impl<'s, R: LinkRelation> Parse<'s> for Declaration<'s, R> {
     }
 }
 
-/// `"concept" ":" name "(" name ")" block`
+/// `"concept" ":" name block`
 pub(crate) struct ItemConcept<'s, R: LinkRelation> {
     /// What rules call it by.
     pub name: Ident<'s>,
-    /// The name of the word the caller passes.
-    pub parameter: Ident<'s>,
-    /// Its walk.
-    pub body: Walk<R, Ident<'s>>,
+    /// Its walk, from the word the caller passes.
+    pub body: Walk<R, ConceptOrigin, Ident<'s>>,
 }
 
 /// A concept, if `concept` comes next.
@@ -64,13 +62,8 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<ItemConcept<'s, R>> {
         }
         input.parse::<Token![:]>()?;
         let name = input.parse()?;
-        let Parenthesized(parameter) = input.parse()?;
-        let body = block::<_, SavedOrigin>(input)?;
-        Ok(Some(ItemConcept {
-            name,
-            parameter,
-            body,
-        }))
+        let body = block(input)?;
+        Ok(Some(ItemConcept { name, body }))
     }
 }
 
@@ -81,7 +74,7 @@ pub(crate) struct ItemRule<'s, R: LinkRelation> {
     /// The patterns a starting link may match.
     pub anchor: Links<R>,
     /// The written walk.
-    pub walk: Walk<R, Ident<'s>>,
+    pub walk: Walk<R, AnchorOrigin, Ident<'s>>,
     /// What a successful walk builds, with the concept of each field.
     pub relation: ConceptualRelation<Argument<'s>>,
 }
@@ -93,7 +86,7 @@ impl<'s, R: LinkRelation> Parse<'s> for Option<ItemRule<'s, R>> {
             return Ok(None);
         };
         let Parenthesized(anchor) = input.parse()?;
-        let walk = block::<_, AnchorOrigin>(input)?;
+        let walk = block(input)?;
         input.parse::<Token![=>]>()?;
         let relation = input.parse()?;
         input.parse::<Token![;]>()?;

@@ -4,7 +4,7 @@
 use conceptual_graphs::ConceptualRelation;
 use link_grammar::LinkRelation;
 
-use crate::hir::{ConceptSlots, Links, Origin, Slot, Step};
+use crate::hir::{ConceptSlots, Links, Slot, Step};
 
 /// What the matcher needs to try one rule.
 #[derive(Debug)]
@@ -25,8 +25,9 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
 /// rewrites the program must keep this.
 #[derive(Debug)]
 pub(crate) enum Instruction<R: LinkRelation> {
-    /// Goes to a word without following a link.
-    Origin(Origin<Slot>),
+    /// Goes to the latest word saved to a slot, without following a link.
+    /// The walk saves `^.L` and `^.R` before it starts.
+    Origin(Slot),
     /// Follows one link.
     Step(Step<R>),
     /// Saves the current word.

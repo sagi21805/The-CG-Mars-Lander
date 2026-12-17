@@ -1,5 +1,6 @@
-//! Turns a parsed file into the checked HIR. [`Lower`] turns names into
-//! slots, and each concept a relation calls is inlined into its rule.
+//! Turns a parsed file into the checked HIR. [`Lower`] turns a rule's
+//! names into slots and a concept's into its outputs, and each concept a
+//! relation calls is inlined into its rule.
 
 mod concept_scope;
 mod rule_scope;
@@ -11,13 +12,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use link_grammar::LinkRelation;
 
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::{ConceptCall, ConceptParameters, Rule, Walk};
+use crate::hir::{ConceptCall, ConceptOrigin, ConceptOutput, Rule, Walk};
 use crate::syntax::{
     Argument, Declaration, File, Ident, ItemConcept, ItemRule,
 };
 use concept_scope::ConceptScope;
 use rule_scope::RuleScope;
-use scope::ReadName;
 use walk::Lower;
 
 /// What the declarations lowered so far have introduced.
@@ -26,7 +26,7 @@ pub(crate) struct Lowering<'s, R: LinkRelation> {
     declared: BTreeSet<&'s str>,
     /// The walk of each concept, for the rules below to call. A
     /// `BTreeMap`, so nothing depends on hash order.
-    concepts: BTreeMap<&'s str, Walk<R, ConceptParameters>>,
+    concepts: BTreeMap<&'s str, Walk<R, ConceptOrigin, ConceptOutput>>,
 }
 
 impl<'s, R: LinkRelation> Lowering<'s, R> {
@@ -68,7 +68,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
         item: ItemConcept<'s, R>,
     ) -> Result<(), SpannedError> {
         self.declare(item.name)?;
-        let mut scope = ConceptScope::new(item.parameter)?;
+        let mut scope = ConceptScope::new();
         let body = item.body.lower(&mut scope)?;
         if !scope.saves_words() {
             let name = item.name.text.to_owned();
@@ -109,7 +109,7 @@ impl<'s, R: LinkRelation> Lowering<'s, R> {
             let kind = ErrorKind::UnknownConcept(concept.text.to_owned());
             return Err(SpannedError::new(concept.at, kind));
         };
-        let word = scope.read_name(argument.word)?;
+        let word = scope.read(argument.word)?;
         Ok(scope.concept_call(body, word))
     }
 }

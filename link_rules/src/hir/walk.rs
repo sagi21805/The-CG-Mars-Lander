@@ -4,12 +4,12 @@ use link_grammar::LinkRelation;
 
 use super::Links;
 
-/// A block, which is trips in written order. `N` is how it refers to a
-/// saved word.
+/// A block, which is trips in written order. `O` is where a trip may
+/// start, and `S` is what a save writes.
 #[derive(Debug)]
-pub(crate) struct Walk<R: LinkRelation, N> {
+pub(crate) struct Walk<R: LinkRelation, O, S> {
     /// The trips, in written order.
-    pub trips: Vec<Trip<R, N>>,
+    pub trips: Vec<Trip<R, O, S>>,
 }
 
 /// A path from an origin. The name saved at the origin, if any, is the
@@ -17,22 +17,17 @@ pub(crate) struct Walk<R: LinkRelation, N> {
 ///
 /// `^.L:subj->[S].R` -> origin `^.L`, path `:subj`, `[S].R`
 #[derive(Debug)]
-pub(crate) struct Trip<R: LinkRelation, N> {
+pub(crate) struct Trip<R: LinkRelation, O, S> {
     /// The word the trip starts at.
-    pub origin: Origin<N>,
+    pub origin: O,
     /// The moves from there.
-    pub path: Path<R, N>,
+    pub path: Path<R, S>,
 }
 
-/// Where a trip starts.
+/// `^.L` or `^.R`, a side of the starting link. Only a rule's trips start
+/// there.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Origin<N> {
-    /// A side of the starting link. Only rules have one.
-    Anchor(LinkSide),
-    /// The latest word saved to a name. Only concepts have one, at their
-    /// parameter.
-    Saved(N),
-}
+pub(crate) struct AnchorOrigin(pub LinkSide);
 
 /// Moves in order, each from the word the one before landed on.
 #[derive(Debug)]

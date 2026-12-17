@@ -97,26 +97,15 @@ pub(crate) enum ErrorKind {
          `.R`"
     )]
     RepeatBothSides,
-    /// A concept saves to its parameter, which is the caller's word.
-    #[error("`{0}` is the caller's word, so the concept can't save to it")]
-    ParameterSave(String),
     /// The concept can finish without saving `words`.
     #[error("the concept `{0}` may not save `words`")]
     ConceptWithoutWords(String),
     /// A concept saves to something other than `words` and `quantity`.
     #[error("a concept saves only to `words` and `quantity`, not `{0}`")]
     ConceptOutput(String),
-    /// A concept starts a trip from a name other than its parameter.
-    #[error(
-        "a concept's trips start at its parameter `{parameter}`, not \
-         `{name}`"
-    )]
-    ConceptOrigin {
-        /// The name as written.
-        name: String,
-        /// The concept's parameter.
-        parameter: String,
-    },
+    /// A concept starts a trip from a name other than `origin`.
+    #[error("a concept's trips start at `@origin`, not `@{0}`")]
+    ConceptOrigin(String),
     /// A concept starts a trip from `^`, which only rules have.
     #[error("a concept has no starting link, so it can't use `^`")]
     AnchorInConcept,
