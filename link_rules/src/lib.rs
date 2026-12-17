@@ -6,7 +6,6 @@ mod hir;
 mod language_rules;
 mod lower;
 mod nfa;
-mod scope;
 mod syntax;
 mod vm;
 
