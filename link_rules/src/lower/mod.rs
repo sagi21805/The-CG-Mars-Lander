@@ -2,8 +2,6 @@
 //! saves into the calls the relation makes on each name, and a concept's
 //! into its outputs. A call names its concept by index.
 
-mod concept_scope;
-mod rule_scope;
 mod scope;
 mod walk;
 
@@ -19,8 +17,7 @@ use crate::hir::{
 use crate::syntax::{
     Argument, Declaration, File, Ident, ItemConcept, ItemRule,
 };
-use concept_scope::ConceptScope;
-use rule_scope::{FieldCall, RuleScope};
+use scope::{ConceptScope, FieldCall, RuleScope};
 use walk::Lower;
 
 /// What the declarations lowered so far have introduced.

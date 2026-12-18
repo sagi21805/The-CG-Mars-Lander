@@ -1,5 +1,11 @@
+//! The rules that turn each language's linkages into a graph, and the
+//! English rules, which live in `rules/english.rules`.
+
+use std::sync::LazyLock;
+
 use conceptual_graphs::ConceptualGraph;
 use extend::ext;
+use link_grammar::english::{English, Relation};
 use link_grammar::{Language, Linkage, Sentence};
 
 use crate::Program;
@@ -24,4 +30,14 @@ pub impl<'l, L: LanguageRules> ConceptualGraph<'l, L> {
         graph.add_relations(L::program().relations(linkage).into_iter());
         graph
     }
+}
+
+/// The English rules, compiled the first time a graph needs them.
+static PROGRAM: LazyLock<Program<Relation>> = LazyLock::new(|| {
+    Program::compile(include_str!("../rules/english.rules"))
+        .unwrap_or_else(|error| panic!("english.rules:{error}"))
+});
+
+impl LanguageRules for English {
+    fn program() -> &'static Program<Relation> { &PROGRAM }
 }

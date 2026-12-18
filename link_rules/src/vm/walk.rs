@@ -1,11 +1,14 @@
-//! One rule's trips from one starting link.
+//! One rule's trips from one starting link, and the words each concept
+//! call collects.
+
+use std::collections::BTreeSet;
+
+use link_grammar::Language;
 
 use super::Matcher;
-use super::concept_words::ConceptWords;
 use super::linkage_graph::WordIndex;
 use crate::compiler::{Instruction, InstructionId};
-use crate::hir::{CallId, ConceptIndex};
-use link_grammar::Language;
+use crate::hir::{CallId, ConceptIndex, ConceptOutput};
 
 /// One rule's trips from one starting link. Every step follows the first
 /// link that matches, so the walk never goes back.
@@ -99,4 +102,24 @@ pub(super) struct Position {
     pub(super) pc: InstructionId,
     /// The current word.
     pub(super) word: WordIndex,
+}
+
+/// The words one concept call added to each output, once each, in
+/// sentence order.
+#[derive(Debug, Default)]
+pub(super) struct ConceptWords {
+    /// The words saved to `words`.
+    pub(super) words: BTreeSet<WordIndex>,
+    /// The words saved to `quantity`.
+    pub(super) quantity: BTreeSet<WordIndex>,
+}
+
+impl ConceptWords {
+    /// Adds `word` to `output`.
+    pub(super) fn add(&mut self, output: ConceptOutput, word: WordIndex) {
+        match output {
+            ConceptOutput::Words => self.words.insert(word),
+            ConceptOutput::Quantity => self.quantity.insert(word),
+        };
+    }
 }

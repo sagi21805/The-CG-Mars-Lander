@@ -1,7 +1,6 @@
 //! The rules that build a conceptual graph from a link grammar linkage.
 
 mod compiler;
-mod english;
 mod error;
 mod hir;
 mod language_rules;

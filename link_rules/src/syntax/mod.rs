@@ -11,7 +11,6 @@
 mod token;
 
 mod item;
-mod link;
 mod stream;
 mod walk;
 

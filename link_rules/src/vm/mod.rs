@@ -2,7 +2,6 @@
 //! that matches, in priority order, and the walk never goes back, so each
 //! starting link gives at most one relation.
 
-mod concept_words;
 mod linkage_graph;
 mod walk;
 
@@ -14,9 +13,8 @@ use link_grammar::{Language, Link, Linkage, Word};
 use crate::Program;
 use crate::compiler::RuleEntry;
 use crate::hir::Step;
-use concept_words::ConceptWords;
 use linkage_graph::{LinkageGraph, WordIndex};
-use walk::{Position, Walk};
+use walk::{ConceptWords, Position, Walk};
 
 /// A program applied to one linkage.
 pub(crate) struct Matcher<'l, L: Language> {
