@@ -2,62 +2,41 @@
 //! linkage whose phrase structure is closest to stanza's tree of the same
 //! sentence, and builds that linkage's conceptual graph.
 
+use std::env;
+use std::error::Error;
 use std::ops::Range;
-use std::time::Instant;
 
 use conceptual_graphs::ConceptualGraph;
 use link_grammar::english::English;
 use link_grammar::{Dictionary, Linkage, Sentence};
-use link_rules::{FromLinkage, LanguageRules};
+use link_rules::FromLinkage;
 use penn_treebank::{Bracket, Score, Tree};
 
-/// The sentence to parse.
-const TEXT: &str = "The US government's privately managed Hungarian \
-                    American Enterprise Fund has invested 1 million \
-                    Dollars in Hungary's first business that would \
-                    establish automated teller machines nationwide.";
+/// Parses the sentence given as the first argument, and compares its
+/// linkages with stanza's tree of it, given as the second.
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut args = env::args().skip(1);
+    let (Some(text), Some(gold_tree)) = (args.next(), args.next()) else {
+        return Err(
+            "usage: the-cg-mars-lander SENTENCE STANZA_TREE".into()
+        );
+    };
 
-/// Stanza's constituency tree of `TEXT`, which counts as the true one.
-const GOLD_TREE: &str =
-    "(ROOT (S (NP (NP (DT The) (NNP US) (NN government) (POS 's)) (ADJP \
-     (RB privately) (VBN managed)) (NNP Hungarian) (NNP American) (NNP \
-     Enterprise) (NNP Fund)) (VP (VBZ has) (VP (VBN invested) (NP (QP \
-     (CD 1) (CD million)) (NNS Dollars)) (PP (IN in) (NP (NP (NP (NNP \
-     Hungary) (POS 's)) (JJ first) (NN business)) (SBAR (WHNP (WDT \
-     that)) (S (VP (MD would) (VP (VB establish) (NP (JJ automated) (NN \
-     teller) (NNS machines)) (ADVP (RB nationwide)))))))))) (. .)))";
+    let gold = Tree::try_from(gold_tree.as_str())?;
+    let gold = gold.brackets(&gold.word_spans(&text)?);
 
-fn main() {
-    // Precompile the LazyLock, so the first run is normal.
-    let _ = English::program();
+    let dictionary = Dictionary::new(English)?;
+    let mut sentence = Sentence::new(&dictionary, &text)?;
+    sentence.parse()?;
 
-    let gold =
-        Tree::try_from(GOLD_TREE).expect("GOLD_TREE is a Penn tree");
-    let spans = gold
-        .word_spans(TEXT)
-        .expect("GOLD_TREE's words are TEXT's words, in order");
-    let gold = gold.brackets(&spans);
-
-    let dictionary = Dictionary::new(English)
-        .expect("the bundled English dictionary loads");
-    let mut sentence =
-        Sentence::new(&dictionary, TEXT).expect("the text has no NUL");
-    sentence.set_disjunct_cost(1.0);
-    let s = Instant::now();
-    sentence
-        .parse()
-        .expect("the sentence is short enough to parse");
-    println!("Parse Time: {:?}", s.elapsed());
-
-    let m = Instant::now();
-    let (index, linkage, score) = closest_linkage(&sentence, &gold)
-        .expect("some linkage's tree parses");
-    println!("Match Time: {:?}", m.elapsed());
+    let (index, linkage, score) =
+        closest_linkage(&sentence, &gold).ok_or("no linkage")?;
     println!("linkage {index}, F1 {:.3}", score.f1());
 
     let mut graph = ConceptualGraph::from_linkage(&sentence, &linkage);
     graph.reduce();
-    println!("{:#}", graph);
+    println!("{graph:#}");
+    Ok(())
 }
 
 /// The linkage whose tree is closest to `gold`, its position and its
@@ -70,14 +49,10 @@ fn closest_linkage<'s>(
     let mut best: Option<(usize, Linkage, Score)> = None;
     for (index, linkage) in sentence.linkages().enumerate() {
         let text = linkage.constituent_tree();
-        let tree = match Tree::try_from(text.as_str()) {
-            Ok(tree) => tree,
-            // A word with a bracket in it, such as `(`, breaks link
-            // grammar's tree.
-            Err(error) => {
-                eprintln!("linkage {index}: {error}");
-                continue;
-            }
+        // A word with a bracket in it, such as `(`, breaks link grammar's
+        // tree, so that linkage is skipped.
+        let Ok(tree) = Tree::try_from(text.as_str()) else {
+            continue;
         };
         let score =
             Score::new(gold, &tree.brackets(&leaf_spans(&linkage)));
