@@ -16,7 +16,7 @@ side       = ".L" | ".R" ;
 
 links      = "[" link { "|" link } "]" ;    (* list order is priority *)
 link       = upper { upper } { lower | "*" } [ "!" ] ;
-quantifier = "?" | "*" ;
+quantifier = "?" | "*" | "+" ;
 
 relation   = relation_name "(" argument { "," argument } ")" ;
 argument   = name "(" name ")" ;             (* concept(saved_word) *)
@@ -37,8 +37,10 @@ digit         = "0" | ... | "9" ;
      order, then the word's links in linkage order. When no link matches,
      the rule gives no relation from this starting link.
    - `[X].L?` takes the step when a link matches and skips it otherwise.
-     `[X].L*` takes it for as long as a link matches. A walk never goes
-     back to a choice, so a step taken is kept.
+     `[X].L*` takes it for as long as a link matches. `[X].L+` takes it
+     once, and the rule gives no relation from this starting link when no
+     link matches, then takes it for as long as a link matches. A walk
+     never goes back to a choice, so a step taken is kept.
    - A block holds the trips of a rule or a concept.
    - Every trip starts at an origin, so a walk always stands on a word.
      A rule's trips start at `^`, and a concept's at `@origin`, the
@@ -53,8 +55,9 @@ digit         = "0" | ... | "9" ;
      order. `origin` is the caller's word, so a concept can't save to
      it.
    - A save must happen, so a name is saved outside every repetition.
-     Only a concept's `words` and `quantity` may be saved inside one, and
-     such a save doesn't make the name surely saved.
+     Only a concept's `words` and `quantity` may be saved inside one. Such
+     a save doesn't make the name surely saved, unless the repetition is a
+     `+`, whose first pass always runs.
    - A concept that doesn't match means the starting link gives no
      relation.
    - Errors. An unknown link, concept or relation. A concept named before
