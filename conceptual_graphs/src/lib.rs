@@ -1,6 +1,3 @@
-#[macro_use]
-mod macros;
-
 mod concept;
 mod graph;
 mod relation;
