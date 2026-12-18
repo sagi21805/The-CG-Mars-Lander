@@ -2,11 +2,9 @@
 //! start each rule and each concept.
 
 use conceptual_graphs::ConceptualRelation;
-use link_grammar::LinkRelation;
+use link_grammar::{LinkRelation, LinkSide};
 
-use crate::hir::{
-    CallId, ConceptCall, ConceptOutput, LinkSide, Links, Step,
-};
+use crate::hir::{CallId, ConceptCall, ConceptOutput, Links, Step};
 
 /// What the matcher needs to try one rule.
 #[derive(Debug)]

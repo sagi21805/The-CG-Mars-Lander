@@ -3,14 +3,14 @@
 
 use std::iter::once;
 
-use link_grammar::LinkRelation;
+use link_grammar::{LinkRelation, LinkSide};
 
 use super::stream::{Braced, Parse, ParseStream, Punctuated};
 use super::token::Ident;
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
-    AnchorOrigin, ConceptOrigin, LinkSide, Move, Path, Quantifier, Repeat,
-    Step, Trip, Walk,
+    AnchorOrigin, ConceptOrigin, Move, Path, Quantifier, Repeat, Step,
+    Trip, Walk,
 };
 
 /// `"{" trip { "," trip } "}"`, whose trips start at an `O`.

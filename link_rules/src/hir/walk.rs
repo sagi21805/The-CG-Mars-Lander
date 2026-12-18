@@ -1,6 +1,6 @@
 //! A walk and the parts it is made of, from trips down to steps.
 
-use link_grammar::LinkRelation;
+use link_grammar::{LinkRelation, LinkSide};
 
 use super::Links;
 
@@ -81,15 +81,6 @@ pub(crate) struct Repeat<R: LinkRelation, N> {
     pub save: Option<N>,
     /// How many times.
     pub quantifier: Quantifier,
-}
-
-/// Which side of a link a step lands on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LinkSide {
-    /// `.L`, the link's left word.
-    Left,
-    /// `.R`, the link's right word.
-    Right,
 }
 
 /// How many times a step repeats.

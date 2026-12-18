@@ -9,13 +9,13 @@ mod walk;
 use std::collections::BTreeSet;
 
 use conceptual_graphs::{Concept, Context, FoundRelation};
-use link_grammar::{Language, Linkage, Word};
+use link_grammar::{Language, Link, Linkage, Word};
 
 use crate::Program;
 use crate::compiler::RuleEntry;
 use crate::hir::Step;
 use concept_words::ConceptWords;
-use linkage_graph::{LinkNode, LinkageGraph, WordIndex};
+use linkage_graph::{LinkageGraph, WordIndex};
 use walk::{Position, Walk};
 
 /// A program applied to one linkage.
@@ -49,7 +49,7 @@ impl<'l, L: Language> Matcher<'l, L> {
             self.graph
                 .links_beside(word, step.side)
                 .find(|link| pattern.matches(link.label))
-                .map(|link| link.word(step.side))
+                .map(|link| WordIndex(link.word(step.side)))
         })
     }
 
@@ -73,13 +73,13 @@ impl<'l, L: Language> Matcher<'l, L> {
     fn rule_relation(
         &self,
         rule: &RuleEntry<L::Relation>,
-        link: &LinkNode<L::Relation>,
+        link: &Link<L::Relation>,
     ) -> Option<FoundRelation<'l, L>> {
         let mut walk = Walk::new(self, rule.output.arguments().len());
         for trip in &rule.trips {
             walk.run(Position {
                 pc: trip.entry,
-                word: link.word(trip.side),
+                word: WordIndex(link.word(trip.side)),
             })?;
         }
         Some(rule.output.map(|call| self.concept(&walk.take(call))))

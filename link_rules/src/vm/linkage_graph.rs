@@ -1,33 +1,28 @@
 //! A linkage's words and links, indexed so a step finds the links beside
 //! a word.
 
-use link_grammar::{
-    Language, Link, LinkLabel, LinkRelation, Linkage, Word,
-};
-
-use crate::hir::LinkSide;
+use link_grammar::{Language, Link, LinkSide, Linkage, Word};
 
 /// The linkage's words and links, each pointing at the other.
 pub(super) struct LinkageGraph<'l, L: Language> {
     /// Each word and the links on each side of it, by [`WordIndex`].
     words: Vec<WordNode<'l, L>>,
-    /// Each link's label and words, by [`LinkId`], in linkage order.
-    pub(super) links: Vec<LinkNode<L::Relation>>,
+    /// Each link, by [`LinkId`], in linkage order.
+    pub(super) links: Vec<Link<L::Relation>>,
 }
 
 impl<'l, L: Language> LinkageGraph<'l, L> {
     /// `linkage`'s words and links.
     pub(super) fn new(linkage: &'l Linkage<'l, L>) -> Self {
-        let links: Vec<_> =
-            linkage.links().map(|link| LinkNode::from(&link)).collect();
+        let links: Vec<_> = linkage.links().collect();
         let mut words: Vec<_> =
             linkage.words().map(WordNode::new).collect();
         // In linkage order, so each word's links stay in linkage order.
         for (id, link) in links.iter().enumerate() {
             // If the word is on the link left side, then it has a
             // connection to a word on it's right and viceversa
-            words[link.left.0].right.push(LinkId(id));
-            words[link.right.0].left.push(LinkId(id));
+            words[link.left].right.push(LinkId(id));
+            words[link.right].left.push(LinkId(id));
         }
         Self { words, links }
     }
@@ -41,7 +36,7 @@ impl<'l, L: Language> LinkageGraph<'l, L> {
     }
 
     /// The link at `id`.
-    fn link(&self, LinkId(id): LinkId) -> &LinkNode<L::Relation> {
+    fn link(&self, LinkId(id): LinkId) -> &Link<L::Relation> {
         &self.links[id]
     }
 
@@ -50,41 +45,8 @@ impl<'l, L: Language> LinkageGraph<'l, L> {
         &self,
         word: WordIndex,
         side: LinkSide,
-    ) -> impl Iterator<Item = &LinkNode<L::Relation>> {
+    ) -> impl Iterator<Item = &Link<L::Relation>> {
         self.word(word).links(side).iter().map(|&id| self.link(id))
-    }
-}
-
-/// A link's label and the words on each side of it, read once from the
-/// linkage.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct LinkNode<R: LinkRelation> {
-    /// The link's label, such as `MVp`.
-    pub(super) label: LinkLabel<R>,
-    /// The word on the link's left.
-    left: WordIndex,
-    /// The word on the link's right.
-    right: WordIndex,
-}
-
-impl<R: LinkRelation> LinkNode<R> {
-    /// The word on `side`.
-    pub(super) fn word(&self, side: LinkSide) -> WordIndex {
-        match side {
-            LinkSide::Left => self.left,
-            LinkSide::Right => self.right,
-        }
-    }
-}
-
-/// The label and the two word positions.
-impl<L: Language> From<&Link<'_, L>> for LinkNode<L::Relation> {
-    fn from(link: &Link<'_, L>) -> Self {
-        Self {
-            label: link.label(),
-            left: WordIndex(link.left),
-            right: WordIndex(link.right),
-        }
     }
 }
 
@@ -123,4 +85,4 @@ struct LinkId(usize);
 
 /// A word's position in the linkage, as a link names its ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct WordIndex(usize);
+pub(super) struct WordIndex(pub(super) usize);

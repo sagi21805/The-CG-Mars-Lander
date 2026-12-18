@@ -19,8 +19,7 @@ pub(crate) use link_pattern::{
     LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
 };
 pub(crate) use walk::{
-    AnchorOrigin, LinkSide, Move, Path, Quantifier, Repeat, Step, Trip,
-    Walk,
+    AnchorOrigin, Move, Path, Quantifier, Repeat, Step, Trip, Walk,
 };
 
 /// A checked file, with each concept once and the rules that call them.
