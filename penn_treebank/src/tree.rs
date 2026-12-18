@@ -24,8 +24,7 @@ pub struct Phrase<'s> {
 
 /// A word and its part of speech.
 ///
-/// `(NN government)` -> `Word { tag: SingularOrMassNoun, text:
-/// "government" }`
+/// `(NN government)` -> `Word { tag: NN, text: "government" }`
 #[derive(Debug)]
 pub struct Word<'s> {
     pub tag: PosTag,
