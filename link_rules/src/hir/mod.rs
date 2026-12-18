@@ -16,7 +16,7 @@ use link_grammar::LinkRelation;
 
 pub(crate) use concept::{ConceptOrigin, ConceptOutput};
 pub(crate) use link_pattern::{
-    LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS, TypedLinkPattern,
+    LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS,
 };
 pub(crate) use walk::{
     AnchorOrigin, Move, Path, Quantifier, Repeat, Step, Trip, Walk,

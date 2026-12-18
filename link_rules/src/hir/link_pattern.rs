@@ -1,33 +1,9 @@
 //! The link labels a step or an anchor looks for.
 
-use std::marker::PhantomData;
-
 use link_grammar::{LinkLabel, LinkRelation, Subscript};
 
 /// The most positions a link-grammar subscript has.
 pub(crate) const SUBSCRIPT_POSITIONS: usize = 9;
-
-/// A link label that a rule looks for, such as `MVp` or `PP!`. Each link
-/// of a file picks its matching, and a list such as `[PP! | I]` mixes
-/// them, so [`Links`] holds this.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LinkPattern<R: LinkRelation> {
-    /// `MVp`, which matches `MVp` and `MVpn`.
-    AtLeast(TypedLinkPattern<AtLeast, R>),
-    /// `MVp!`, which matches only `MVp`.
-    Exact(TypedLinkPattern<Exact, R>),
-}
-
-impl<R: LinkRelation> LinkPattern<R> {
-    /// Whether `label` has the pattern's relation and a subscript the
-    /// pattern accepts.
-    pub(crate) fn matches(self, label: LinkLabel<R>) -> bool {
-        match self {
-            Self::AtLeast(pattern) => pattern.matches(label),
-            Self::Exact(pattern) => pattern.matches(label),
-        }
-    }
-}
 
 /// `[PP! | I]`, one or more patterns in priority order.
 #[derive(Debug, Clone)]
@@ -40,31 +16,38 @@ impl<R: LinkRelation> Links<R> {
     }
 }
 
-/// A link label that a rule looks for, whose matching `M` is known when
-/// the code is compiled. `NIn` is
-/// `TypedLinkPattern::<AtLeast>::new(Relation::NI, "n")`.
+/// A link label that a rule looks for, such as `MVp` or `PP!`. Each link
+/// of a file picks its matching, so a list such as `[PP! | I]` mixes
+/// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TypedLinkPattern<M: Matching, R: LinkRelation> {
+pub(crate) struct LinkPattern<R: LinkRelation> {
+    /// The link type, such as `MV`.
     relation: R,
+    /// The subscript letters, such as `p`.
     subscript: Subscript,
-    matching: PhantomData<M>,
+    /// How a label's subscript has to compare with `subscript`.
+    matching: Matching,
 }
 
-impl<M: Matching, R: LinkRelation> TypedLinkPattern<M, R> {
+impl<R: LinkRelation> LinkPattern<R> {
     /// The pattern for `relation` with the letters of `subscript`.
-    pub(crate) const fn new(relation: R, subscript: &str) -> Self {
+    pub(crate) fn new(
+        relation: R,
+        subscript: &str,
+        matching: Matching,
+    ) -> Self {
         Self {
             relation,
             subscript: Subscript::new(subscript),
-            matching: PhantomData,
+            matching,
         }
     }
 
-    /// Whether `label` has the pattern's relation and a subscript that
-    /// `M` accepts.
+    /// Whether `label` has the pattern's relation and a subscript the
+    /// pattern's matching accepts.
     pub(crate) fn matches(self, label: LinkLabel<R>) -> bool {
         label.relation == self.relation
-            && M::accepts(self.subscript, label.subscript)
+            && self.matching.accepts(self.subscript, label.subscript)
     }
 }
 
@@ -73,35 +56,27 @@ impl<M: Matching, R: LinkRelation> TypedLinkPattern<M, R> {
 /// Both ways are stricter than link-grammar's connector matching, where a
 /// missing letter matches anything, so the bare `E` of "never eats"
 /// doesn't match `Em`.
-pub(crate) trait Matching: Copy {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Matching {
+    /// `MVp`. The label has every letter of the pattern, and may have
+    /// more, so `MVp` matches `MVp` and `MVpn`, but not `MV` or `MVa`.
+    AtLeast,
+    /// `MVp!`. The label has the pattern's letters and no others, so
+    /// `MVp!` matches only `MVp`.
+    Exact,
+}
+
+impl Matching {
     /// Whether a label's `subscript` passes the pattern's `pattern`.
-    fn accepts(pattern: Subscript, subscript: Subscript) -> bool;
-}
-
-/// The label has every letter of the pattern, and may have more. `MVp`
-/// matches `MVp` and `MVpn`, but not `MV` or `MVa`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct AtLeast;
-
-impl Matching for AtLeast {
-    /// Whether `subscript` has every letter of `pattern`, each in the same
-    /// position.
-    fn accepts(pattern: Subscript, subscript: Subscript) -> bool {
-        (0..SUBSCRIPT_POSITIONS).all(|position| {
-            pattern.get(position).is_none_or(|letter| {
-                subscript.get(position) == Some(letter)
-            })
-        })
-    }
-}
-
-/// The label has the pattern's letters and no others. `MVp!` matches only
-/// `MVp`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Exact;
-
-impl Matching for Exact {
-    fn accepts(pattern: Subscript, subscript: Subscript) -> bool {
-        pattern == subscript
+    fn accepts(self, pattern: Subscript, subscript: Subscript) -> bool {
+        match self {
+            // Every letter of `pattern`, each in the same position.
+            Self::AtLeast => (0..SUBSCRIPT_POSITIONS).all(|position| {
+                pattern.get(position).is_none_or(|letter| {
+                    subscript.get(position) == Some(letter)
+                })
+            }),
+            Self::Exact => pattern == subscript,
+        }
     }
 }
