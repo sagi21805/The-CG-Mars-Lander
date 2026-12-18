@@ -22,12 +22,14 @@ pub struct Phrase<'s> {
     pub children: Vec<Tree<'s>>,
 }
 
-/// A word and its part of speech.
+/// A word and its part of speech, if the tree gives one.
 ///
-/// `(NN government)` -> `Word { tag: NN, text: "government" }`
+/// `(NN government)` -> `Word { tag: Some(NN), text: "government" }`,
+/// and link grammar's `government.n-u` -> `Word { tag: None, .. }`
 #[derive(Debug)]
 pub struct Word<'s> {
-    pub tag: PosTag,
+    /// `None` for link grammar's words, which have no part of speech.
+    pub tag: Option<PosTag>,
     pub text: &'s str,
 }
 

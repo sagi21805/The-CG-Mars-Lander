@@ -84,6 +84,20 @@ impl<'s> Token<'s> for Text<'s> {
     }
 }
 
+/// A word written without brackets or a tag, as link grammar writes
+/// them, such as `US.l`. It ends at a space or a bracket.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bare<'s>(pub &'s str);
+
+impl<'s> Token<'s> for Bare<'s> {
+    const MISSING: ErrorKind = ErrorKind::Expected("a word");
+
+    fn lex(text: &'s str, _: usize) -> Option<(Self, usize)> {
+        let word = label(text);
+        (!word.is_empty()).then_some((Self(word), word.len()))
+    }
+}
+
 /// The label that starts `text`, up to a space or a bracket.
 fn label(text: &str) -> &str {
     let end = text
