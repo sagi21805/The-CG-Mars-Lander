@@ -72,6 +72,9 @@ dependencies = [
 [[package]]
 name = "penn_treebank"
 version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "proc-macro2"
