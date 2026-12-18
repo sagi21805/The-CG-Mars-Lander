@@ -4,8 +4,7 @@
 //! runs, then the next one does, unless it is a `StepOr` whose step finds
 //! no link, a `Jmp` or an end.
 
-use conceptual_graphs::FoundRelation;
-use link_grammar::{Language, LinkRelation, Linkage};
+use link_grammar::LinkRelation;
 
 use crate::compiler::{
     Compile, ConceptEntry, Instruction, InstructionId, RuleEntry,
@@ -13,14 +12,8 @@ use crate::compiler::{
 use crate::error::CompileError;
 use crate::hir::File;
 use crate::syntax::ParseStream;
-use crate::vm::Matcher;
 
 /// A language's rules, compiled into one program.
-///
-/// ```ignore
-/// let program = Program::<Relation>::compile(source)?;
-/// let relations = program.relations(&linkage);
-/// ```
 #[derive(Debug)]
 pub struct Program<R: LinkRelation> {
     /// Every concept's trips, then every rule, one after the other.
@@ -82,15 +75,5 @@ impl<R: LinkRelation> Program<R> {
             unreachable!("only a `StepOr` is patched");
         };
         *otherwise = end;
-    }
-
-    /// The relations the rules find in `linkage`, grouped by rule in file
-    /// order, then in link order. A starting link gives the rule's
-    /// relation when the rule's walk matches from it.
-    pub fn relations<'l, L: Language<Relation = R>>(
-        &'static self,
-        linkage: &'l Linkage<'l, L>,
-    ) -> Vec<FoundRelation<'l, L>> {
-        Matcher::new(self, linkage).relations()
     }
 }

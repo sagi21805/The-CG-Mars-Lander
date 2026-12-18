@@ -7,7 +7,9 @@ mod walk;
 
 use std::collections::BTreeSet;
 
-use conceptual_graphs::{Concept, Context, FoundRelation};
+use conceptual_graphs::{
+    Concept, ConceptualGraph, Context, FoundRelation,
+};
 use link_grammar::{Language, Link, Linkage, Word};
 
 use crate::Program;
@@ -51,25 +53,30 @@ impl<'l, L: Language> Matcher<'l, L> {
         })
     }
 
-    /// Every rule tried from every link its anchor accepts.
-    pub(crate) fn relations(&self) -> Vec<FoundRelation<'l, L>> {
-        self.program
-            .rules
-            .iter()
-            .flat_map(|rule| {
-                self.graph
-                    .links
-                    .iter()
-                    .filter(|link| rule.anchor.matches(link.label))
-                    .filter_map(|link| self.rule_relation(rule, link))
-            })
-            .collect()
+    /// Adds to `target` the relation of every rule, from every link its
+    /// anchor accepts, grouped by rule in file order, then in link order.
+    pub(crate) fn add_relations_to(
+        &self,
+        target: &mut ConceptualGraph<'l, L>,
+    ) {
+        for rule in &self.program.rules {
+            let starts = self
+                .graph
+                .links
+                .iter()
+                .filter(|link| rule.anchor.matches(link.label));
+            for link in starts {
+                if let Some(relation) = self.relation_from(rule, link) {
+                    target.add_relation(relation);
+                }
+            }
+        }
     }
 
     /// The relation that `rule` builds when it starts from `link`. Each
     /// trip runs from its side of the link, then each field's concept is
     /// called from its saved word, in field order.
-    fn rule_relation(
+    fn relation_from(
         &self,
         rule: &RuleEntry<L::Relation>,
         link: &Link<L::Relation>,
