@@ -7,6 +7,7 @@ edition = "2024"
 conceptual_graphs.workspace = true
 link-grammar.workspace = true
 link_rules.workspace = true
+penn_treebank.workspace = true
 
 [workspace]
 members = ["conceptual_graphs", "link_rules", "penn_treebank"]
@@ -18,4 +19,5 @@ conceptual_graphs = { path = "conceptual_graphs" }
 extend = "1"
 link-grammar = { path = "link-grammar-rust-bindings/link-grammar" }
 link_rules = { path = "link_rules" }
+penn_treebank = { path = "penn_treebank" }
 thiserror = "2"

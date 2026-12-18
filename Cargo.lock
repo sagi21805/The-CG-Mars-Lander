@@ -129,6 +129,7 @@ dependencies = [
  "conceptual_graphs",
  "link-grammar",
  "link_rules",
+ "penn_treebank",
 ]
 
 [[package]]
