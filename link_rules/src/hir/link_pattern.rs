@@ -2,7 +2,6 @@
 
 use std::marker::PhantomData;
 
-use link_grammar::english::Relation;
 use link_grammar::{LinkLabel, LinkRelation, Subscript};
 
 /// The most positions a link-grammar subscript has.
@@ -12,7 +11,7 @@ pub(crate) const SUBSCRIPT_POSITIONS: usize = 9;
 /// of a file picks its matching, and a list such as `[PP! | I]` mixes
 /// them, so [`Links`] holds this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LinkPattern<R: LinkRelation = Relation> {
+pub(crate) enum LinkPattern<R: LinkRelation> {
     /// `MVp`, which matches `MVp` and `MVpn`.
     AtLeast(TypedLinkPattern<AtLeast, R>),
     /// `MVp!`, which matches only `MVp`.
@@ -45,8 +44,7 @@ impl<R: LinkRelation> Links<R> {
 /// the code is compiled. `NIn` is
 /// `TypedLinkPattern::<AtLeast>::new(Relation::NI, "n")`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TypedLinkPattern<M: Matching, R: LinkRelation = Relation>
-{
+pub(crate) struct TypedLinkPattern<M: Matching, R: LinkRelation> {
     relation: R,
     subscript: Subscript,
     matching: PhantomData<M>,

@@ -24,16 +24,6 @@ pub struct Context<'l, L: Language = English> {
     pub quantity: Vec<Word<'l, L>>,
 }
 
-impl<'l, L: Language> Concept<'l, L> {
-    /// A concept of `word` alone, such as a preposition or an adverb.
-    pub fn single(word: Word<'l, L>) -> Self {
-        Self {
-            words: vec![word],
-            context: Context::default(),
-        }
-    }
-}
-
 /// Fuchs's tuple notation for one argument, such as `has-invested`,
 /// `pies|five` or `!eat`.
 impl<L: Language> fmt::Display for Concept<'_, L> {

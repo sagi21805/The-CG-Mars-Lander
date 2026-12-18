@@ -19,7 +19,6 @@
 /// - `arguments`, the concepts it joins, in field order.
 /// - `map`, the same relation with a function applied to each concept.
 /// - `try_map`, the same with a function that may fail.
-/// - `as_ref`, the same relation borrowing its concepts.
 macro_rules! relation_enum {
     (
         $(#[$meta:meta])*
@@ -154,17 +153,6 @@ macro_rules! relation_enum {
                         },
                     )+
                 })
-            }
-
-            /// The same relation, borrowing its concepts.
-            pub fn as_ref(&self) -> $relation<&C> {
-                match self {
-                    $(
-                        Self::$variant { $($field),+ } => $relation::$variant {
-                            $($field),+
-                        },
-                    )+
-                }
             }
         }
     };
