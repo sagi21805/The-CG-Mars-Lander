@@ -1,0 +1,7 @@
+# rustup can pin a nightly only by date, there is no versioned nightly.
+# `pattern_type!` was merged into the `pattern_types` feature between
+# 2026-11-03 and 2026-11-13, so the date matters. This build is
+# 1.102.0-nightly (8eb778d04).
+[toolchain]
+channel = "nightly-2026-11-13"
+components = ["clippy", "rustfmt"]

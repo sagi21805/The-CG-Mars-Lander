@@ -1,0 +1,69 @@
+(* The rule language. Whitespace may appear between any two tokens, and
+   `//` starts a comment that runs to the end of the line. A link is one
+   token. `concept` is reserved. *)
+
+file       = { concept | rule } ;
+concept    = "concept" ":" name block ;
+rule       = name "(" links ")" block "=>" relation ";" ;
+block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
+
+trip       = origin [ ":" name ] { "->" item } ;
+origin     = "^" side | "@" "origin" ;  (* rules use ^, concepts @origin *)
+
+item       = step [ ":" name ] [ quantifier ] ;  (* x:a* repeats x:a *)
+step       = links side ;
+side       = ".L" | ".R" ;
+
+links      = "[" link { "|" link } "]" ;    (* list order is priority *)
+link       = upper { upper } { lower | "*" } [ "!" ] ;
+quantifier = "?" | "*" | "+" ;
+
+relation   = relation_name "(" argument { "," argument } ")" ;
+argument   = name "(" name ")" ;             (* concept(saved_word) *)
+
+name          = lower { lower | digit | "_" } ;
+relation_name = upper { upper | lower } ;
+lower         = "a" | ... | "z" ;
+upper         = "A" | ... | "Z" ;
+digit         = "0" | ... | "9" ;
+
+(* Meaning.
+   - A step `[X].L` or `[X].R` follows an `X` link from the current word
+     and lands on the link's left or right word, Fuchs's `[word]Δ_L X` and
+     `[word]Δ_R X` (theory.pdf, §5.1, eq. 5.1 to 5.4). `[X | Y].L` follows
+     an `X` or a `Y` link. `^.L` and `^.R` are the ends of the rule's
+     starting link. `!` requires exactly that subscript.
+   - A step follows the first link that matches, its patterns in list
+     order, then the word's links in linkage order. When no link matches,
+     the rule gives no relation from this starting link.
+   - `[X].L?` takes the step when a link matches and skips it otherwise.
+     `[X].L*` takes it for as long as a link matches. `[X].L+` takes it
+     once, and the rule gives no relation from this starting link when no
+     link matches, then takes it for as long as a link matches. A walk
+     never goes back to a choice, so a step taken is kept.
+   - A block holds the trips of a rule or a concept.
+   - Every trip starts at an origin, so a walk always stands on a word.
+     A rule's trips start at `^`, and a concept's at `@origin`, the
+     word its caller passes. Only a save, not a quantifier, may follow
+     an origin.
+   - Trips run in written order. A list of links gives priority to the
+     link written first.
+   - A rule's name is saved once. Where it is saved, each concept the
+     relation calls on it, `concept(name)`, walks from that word, and the
+     rule continues from the same word. A concept's `words` and
+     `quantity` collect every word saved to them, once each, in sentence
+     order. `origin` is the caller's word, so a concept can't save to
+     it.
+   - A save must happen, so a name is saved outside every repetition.
+     Only a concept's `words` and `quantity` may be saved inside one. Such
+     a save doesn't make the name surely saved, unless the repetition is a
+     `+`, whose first pass always runs.
+   - A concept that doesn't match means the starting link gives no
+     relation.
+   - Errors. An unknown link, concept or relation. A concept named before
+     its declaration. Two declarations with one name. A wrong argument
+     count. A rule that uses `@`. A name the relation reads that the walk
+     never saves. A rule's name saved twice. A name other than a concept's
+     `words` and `quantity` saved inside a repetition. A concept that may
+     not save `words`, saves to anything but `words` and `quantity`, uses
+     `^`, or starts a trip at anything but `@origin`. *)

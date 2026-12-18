@@ -51,16 +51,11 @@ impl<'l, L: Language> ConceptualGraph<'l, L> {
         )
     }
 
-    /// Adds each relation in `found` and its concepts, merging any
-    /// concept the graph already has.
-    pub fn add_relations(
-        &mut self,
-        found: impl Iterator<Item = FoundRelation<'l, L>>,
-    ) {
-        for found in found {
-            let relation = found.map(|concept| self.add_concept(concept));
-            self.relations.push(relation);
-        }
+    /// Adds `found` and its concepts, merging any concept the graph
+    /// already has.
+    pub fn add_relation(&mut self, found: FoundRelation<'l, L>) {
+        let relation = found.map(|concept| self.add_concept(concept));
+        self.relations.push(relation);
     }
 
     /// Removes each agent and object pair that an `Svo` or a `SubSvo`

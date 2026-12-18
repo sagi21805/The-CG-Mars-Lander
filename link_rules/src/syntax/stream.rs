@@ -1,0 +1,165 @@
+//! Reading a source one token at a time, after `syn::parse`.
+
+use super::token::{
+    CloseBrace, CloseBracket, CloseParen, OpenBrace, OpenBracket,
+    OpenParen, Token, after_trivia, starts_token,
+};
+use crate::error::{ErrorKind, SpannedError};
+
+/// A piece of syntax that reads itself from a stream.
+pub(crate) trait Parse<'s>: Sized {
+    /// Reads one from the start of `input`.
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError>;
+}
+
+impl<'s, T: Token<'s>> Parse<'s> for T {
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
+        input.token()
+    }
+}
+
+/// A `T` if one starts here, read on a fork of the stream. `None` when
+/// the `T` fails before reading a token, and its error when it fails
+/// after, because the `T` had started.
+///
+/// `?` before `[S].R` -> `Some(Optional)`, `[S].R` -> `None`
+impl<'s, T: Parse<'s>> Parse<'s> for Option<T> {
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
+        let mut fork = *input;
+        match fork.parse() {
+            Ok(value) => {
+                *input = fork;
+                Ok(Some(value))
+            }
+            Err(_) if fork.offset() == input.offset() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// The unread text of a source. Each token is read when it is asked for.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ParseStream<'s> {
+    /// The whole file, which tokens borrow.
+    source: &'s str,
+    /// The byte where the next token starts, past any whitespace and
+    /// comments.
+    offset: usize,
+}
+
+impl<'s> ParseStream<'s> {
+    /// A stream at the first token of `source`.
+    pub(crate) fn new(source: &'s str) -> Self {
+        let mut stream = Self { source, offset: 0 };
+        stream.advance(0);
+        stream
+    }
+
+    /// Moves past `length` bytes, then past the trivia after them.
+    fn advance(&mut self, length: usize) {
+        let after = &self.source[self.offset + length..];
+        self.offset = self.source.len() - after_trivia(after).len();
+    }
+
+    /// The byte where the next token starts.
+    pub(crate) fn offset(&self) -> usize { self.offset }
+
+    /// Whether no token is left.
+    pub(crate) fn is_empty(&self) -> bool { self.rest().is_empty() }
+
+    /// Reads a `T` if one comes next.
+    pub(crate) fn read<T: Token<'s>>(&mut self) -> Option<T> {
+        let (token, length) = T::lex(self.rest(), self.offset)?;
+        self.advance(length);
+        Some(token)
+    }
+
+    /// Reads a `T` if one comes next, and says whether it did.
+    pub(crate) fn eat<T: Token<'s>>(&mut self) -> bool {
+        self.read::<T>().is_some()
+    }
+
+    /// Reads a `T`, or fails with [`Token::MISSING`].
+    pub(crate) fn token<T: Token<'s>>(
+        &mut self,
+    ) -> Result<T, SpannedError> {
+        self.read().ok_or_else(|| self.error(T::MISSING))
+    }
+
+    /// Reads a `T`.
+    pub(crate) fn parse<T: Parse<'s>>(
+        &mut self,
+    ) -> Result<T, SpannedError> {
+        T::parse(self)
+    }
+
+    /// One or more of what `item` reads, with a `P` between them and none
+    /// after the last.
+    ///
+    /// `[S | O]` -> `S`, `O`
+    pub(crate) fn separated<P: Token<'s>, T>(
+        &mut self,
+        mut item: impl FnMut(&mut Self) -> Result<T, SpannedError>,
+    ) -> Result<Vec<T>, SpannedError> {
+        let mut items = vec![item(self)?];
+        while self.eat::<P>() {
+            items.push(item(self)?);
+        }
+        Ok(items)
+    }
+
+    /// The error `kind` at the next token, or an unknown character if no
+    /// token starts there.
+    pub(crate) fn error(&self, kind: ErrorKind) -> SpannedError {
+        let kind = match self.rest().chars().next() {
+            Some(first) if !starts_token(self.rest()) => {
+                ErrorKind::UnknownCharacter(first)
+            }
+            _ => kind,
+        };
+        SpannedError::new(self.offset(), kind)
+    }
+
+    /// The unread text from the next token on.
+    fn rest(&self) -> &'s str { &self.source[self.offset..] }
+}
+
+/// A type for what stands between a pair of delimiters.
+macro_rules! delimited {
+    ($($(#[$doc:meta])* $name:ident($open:ident, $close:ident);)*) => {$(
+        $(#[$doc])*
+        pub(crate) struct $name<T>(pub T);
+
+        impl<T> $name<T> {
+            /// Reads the delimiters around what `content` reads.
+            pub(crate) fn parse_with<'s>(
+                input: &mut ParseStream<'s>,
+                content: impl FnOnce(
+                    &mut ParseStream<'s>,
+                ) -> Result<T, SpannedError>,
+            ) -> Result<Self, SpannedError> {
+                input.parse::<$open>()?;
+                let inner = content(input)?;
+                input.parse::<$close>()?;
+                Ok(Self(inner))
+            }
+        }
+
+        impl<'s, T: Parse<'s>> Parse<'s> for $name<T> {
+            fn parse(
+                input: &mut ParseStream<'s>,
+            ) -> Result<Self, SpannedError> {
+                Self::parse_with(input, T::parse)
+            }
+        }
+    )*};
+}
+
+delimited! {
+    /// `(` T `)`
+    Parenthesized(OpenParen, CloseParen);
+    /// `[` T `]`
+    Bracketed(OpenBracket, CloseBracket);
+    /// `{` T `}`
+    Braced(OpenBrace, CloseBrace);
+}

@@ -1,0 +1,107 @@
+//! Why a rules file doesn't compile, and where.
+
+/// Why a rules file doesn't compile. Prints as ``3:14: expected `;` ``.
+#[derive(Debug, thiserror::Error)]
+#[error("{line}:{column}: {kind}")]
+pub struct CompileError {
+    /// The line of the fault, from 1.
+    line: usize,
+    /// The character of the fault in its line, from 1.
+    column: usize,
+    /// What it is.
+    kind: ErrorKind,
+}
+
+impl CompileError {
+    /// `error` with its line and column in `source`, as a person counts
+    /// them. `error.at` is on a character boundary of `source`.
+    pub(crate) fn new(source: &str, error: SpannedError) -> Self {
+        let before = &source[..error.at];
+        let line_start = before.rfind('\n').map_or(0, |end| end + 1);
+        Self {
+            line: before.matches('\n').count() + 1,
+            column: before[line_start..].chars().count() + 1,
+            kind: error.kind,
+        }
+    }
+}
+
+/// What is wrong, and the byte where.
+#[derive(Debug)]
+pub(crate) struct SpannedError {
+    /// The byte of the source where the fault is.
+    pub at: usize,
+    /// What it is.
+    pub kind: ErrorKind,
+}
+
+impl SpannedError {
+    /// The error `kind` at the byte `at`.
+    pub(crate) fn new(at: usize, kind: ErrorKind) -> Self {
+        Self { at, kind }
+    }
+}
+
+/// What is wrong, found while reading a file.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ErrorKind {
+    /// The text doesn't match the grammar.
+    #[error("expected {0}")]
+    Expected(
+        /// What may come next, such as "a link".
+        &'static str,
+    ),
+    /// A punctuation mark or keyword is missing.
+    #[error("expected `{0}`")]
+    ExpectedMark(
+        /// The mark or keyword, such as `;`.
+        &'static str,
+    ),
+    /// A character that starts no token, such as `%` or a lone `-`.
+    #[error("unexpected `{0}`")]
+    UnknownCharacter(char),
+    /// A longer subscript would panic in `Subscript::new`.
+    #[error("a link subscript has at most 9 positions")]
+    SubscriptTooLong,
+    /// No relation of the language has this link code.
+    #[error("no link is named `{0}`")]
+    UnknownLink(String),
+    /// No concept above has this name.
+    #[error("no concept named `{0}` is declared above")]
+    UnknownConcept(String),
+    /// `ConceptualRelation` has no such variant.
+    #[error("no relation is named `{0}`")]
+    UnknownRelation(String),
+    /// Two rules or concepts share this name.
+    #[error("`{0}` is declared twice")]
+    DuplicateName(String),
+    /// The relation joins a different number of concepts.
+    #[error("`{relation}` joins {expected} concepts")]
+    ArgumentCount {
+        /// The relation as written.
+        relation: String,
+        /// The number of concepts it joins.
+        expected: usize,
+    },
+    /// The relation reads a name that the walk never saves.
+    #[error("`{0}` is never saved")]
+    UnsavedName(String),
+    /// A rule saves the same name twice.
+    #[error("`{0}` is saved twice")]
+    SavedTwice(String),
+    /// A save inside a repetition, which the walk may skip.
+    #[error(
+        "`{0}` is saved inside a repetition, where only a concept's \
+         `words` and `quantity` may be saved"
+    )]
+    NestedSave(String),
+    /// The concept can finish without saving `words`.
+    #[error("the concept `{0}` may not save `words`")]
+    ConceptWithoutWords(String),
+    /// A concept saves to something other than `words` and `quantity`.
+    #[error("a concept saves only to `words` and `quantity`, not `{0}`")]
+    ConceptOutput(String),
+    /// A concept starts a trip from a name other than `origin`.
+    #[error("a concept's trips start at `@origin`, not `@{0}`")]
+    ConceptOrigin(String),
+}
