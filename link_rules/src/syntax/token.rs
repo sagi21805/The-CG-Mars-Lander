@@ -13,53 +13,31 @@ pub(crate) trait Token<'s>: Sized {
     fn lex(text: &'s str, at: usize) -> Option<(Self, usize)>;
 }
 
-/// A type for each punctuation mark, and the list of them all.
-macro_rules! marks {
-    ($($name:ident = $mark:literal;)*) => {
+/// A type for each token written as `$text`, which `$starts` finds at the
+/// start of the source, and the list `$all` of them.
+macro_rules! tokens {
+    ($all:ident, $starts:ident; $($name:ident = $text:literal;)*) => {
         $(
-            #[doc = concat!("`", $mark, "`")]
+            #[doc = concat!("`", $text, "`")]
             #[derive(Debug, Clone, Copy)]
             pub(crate) struct $name;
 
             impl Token<'_> for $name {
-                const MISSING: ErrorKind = ErrorKind::ExpectedMark($mark);
+                const MISSING: ErrorKind = ErrorKind::ExpectedMark($text);
 
                 fn lex(text: &str, _: usize) -> Option<(Self, usize)> {
-                    text.starts_with($mark).then_some((Self, $mark.len()))
+                    $starts(text, $text).then_some((Self, $text.len()))
                 }
             }
         )*
 
-        /// Every punctuation mark.
-        const MARKS: &[&str] = &[$($mark),*];
+        #[doc = concat!("Every token `", stringify!($starts), "` finds.")]
+        const $all: &[&str] = &[$($text),*];
     };
 }
 
-/// A type for each keyword, and the list of them all.
-macro_rules! keywords {
-    ($($name:ident = $keyword:literal;)*) => {
-        $(
-            #[doc = concat!("`", $keyword, "`")]
-            #[derive(Debug, Clone, Copy)]
-            pub(crate) struct $name;
-
-            impl Token<'_> for $name {
-                const MISSING: ErrorKind =
-                    ErrorKind::ExpectedMark($keyword);
-
-                fn lex(text: &str, _: usize) -> Option<(Self, usize)> {
-                    (lowercase_word(text)? == $keyword)
-                        .then_some((Self, $keyword.len()))
-                }
-            }
-        )*
-
-        /// Every reserved word.
-        const KEYWORDS: &[&str] = &[$($keyword),*];
-    };
-}
-
-marks! {
+tokens! {
+    MARKS, starts_with_mark;
     FatArrow = "=>";
     Arrow = "->";
     DotLeft = ".L";
@@ -80,7 +58,8 @@ marks! {
     CloseBrace = "}";
 }
 
-keywords! {
+tokens! {
+    KEYWORDS, starts_with_keyword;
     Concept = "concept";
 }
 
@@ -188,6 +167,17 @@ pub(crate) fn after_trivia(text: &str) -> &str {
 pub(crate) fn starts_token(text: &str) -> bool {
     text.starts_with(|c: char| c.is_ascii_alphabetic())
         || MARKS.iter().any(|mark| text.starts_with(mark))
+}
+
+/// Whether the mark `mark` starts `text`.
+fn starts_with_mark(text: &str, mark: &str) -> bool {
+    text.starts_with(mark)
+}
+
+/// Whether the word `keyword` starts `text`, so `concept` starts
+/// `concept:` but not `concepts`.
+fn starts_with_keyword(text: &str, keyword: &str) -> bool {
+    lowercase_word(text) == Some(keyword)
 }
 
 /// The name or keyword that starts `text`, if one does.
