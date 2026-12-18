@@ -22,7 +22,7 @@ Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `li
 | `conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Sentence` and `Word`. It only builds and holds graphs, and knows no rules. |
 | `link_rules/` | The rule language (`rules/grammar.ebnf`), its parser, compiler and matcher (`Program`), and each language's rules file (`rules/english.rules`). `LanguageRules` and `FromLinkage` build graphs with them. |
 | `penn_treebank/` | Penn Treebank constituency trees (`Tree`), read from the one-line strings stanza and link grammar print, and their labelled brackets (`Bracket`) and PARSEVAL score (`Score`). |
-| `src/main.rs` | The `the-cg-mars-lander` binary. It parses `TEXT`, picks the linkage whose tree is closest to stanza's `GOLD_TREE`, applies the rules and builds the graph. |
+| `src/main.rs` | The `the-cg-mars-lander` binary. It takes a sentence and stanza's tree of it as arguments, picks the linkage whose tree is closest to stanza's, applies the rules and builds the graph. |
 | `link-grammar-rust-bindings/` | Git submodule (`sagi21805/link-grammar-rust-bindings`). Rust bindings: `link-grammar-sys` (raw FFI) and `link-grammar` (safe API). It has its own nested submodule, upstream C `link-grammar` 5.13.2. |
 | `sources/link-grammar.pdf` | Sleator & Temperley, *Parsing English with a Link Grammar* (1991). The original link grammar paper. |
 | `sources/conceptual-graphs.pdf` | Sowa, *Conceptual Graphs* (Handbook of Knowledge Representation, ch. 5). The CG notation and its logic (CGIF, Common Logic mapping). |
@@ -41,7 +41,7 @@ Read the PDFs (`pdftotext` works) before designing the CG encoding or the databa
 git submodule update --init --recursive   # required after a plain clone; there are nested submodules
 ```
 
-From the root, `cargo run` parses the sentence in `src/main.rs`, prints the chosen linkage and its F1, and builds its graph.
+From the root, `uv run main.py` parses the sentence in `main.py` with stanza, then runs the binary with the sentence and stanza's tree as its two arguments. The binary prints the chosen linkage and its F1, and builds its graph.
 
 Commands, run from `link-grammar-rust-bindings/`:
 
