@@ -9,7 +9,7 @@ link-grammar.workspace = true
 link_rules.workspace = true
 
 [workspace]
-members = ["conceptual_graphs", "link_rules"]
+members = ["conceptual_graphs", "link_rules", "penn_treebank"]
 exclude = ["link-grammar-rust-bindings"]
 resolver = "3"
 
