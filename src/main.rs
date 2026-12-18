@@ -1,6 +1,5 @@
 //! Parses sentences with link grammar's default options and builds their
-//! conceptual graphs, one after the other. `examples/parallel.rs` parses
-//! them on a thread pool.
+//! conceptual graphs, one after the other.
 
 use std::time::Instant;
 

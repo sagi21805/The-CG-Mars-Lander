@@ -8,9 +8,6 @@ conceptual_graphs.workspace = true
 link-grammar.workspace = true
 link_rules.workspace = true
 
-[dev-dependencies]
-rayon = "1.12.0"
-
 [workspace]
 members = ["conceptual_graphs", "link_rules"]
 exclude = ["link-grammar-rust-bindings"]
