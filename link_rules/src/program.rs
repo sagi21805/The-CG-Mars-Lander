@@ -58,8 +58,8 @@ impl<R: LinkRelation> Program<R> {
         &self.instructions[id.index()]
     }
 
-    /// The id the next instruction will get.
-    pub(crate) fn next_id(&self) -> InstructionId {
+    /// The id of the instruction that is added next.
+    pub(crate) fn end(&self) -> InstructionId {
         InstructionId::new(self.instructions.len())
     }
 
@@ -68,23 +68,20 @@ impl<R: LinkRelation> Program<R> {
         &mut self,
         instruction: Instruction<R>,
     ) -> InstructionId {
-        let id = self.next_id();
+        let id = self.end();
         self.instructions.push(instruction);
         id
     }
 
-    /// Points the `StepOr` at `id` to `target`, once it is known.
-    pub(crate) fn set_target(
-        &mut self,
-        id: InstructionId,
-        target: InstructionId,
-    ) {
+    /// Points the `StepOr` at `id` to the end of the program.
+    pub(crate) fn patch(&mut self, id: InstructionId) {
+        let end = self.end();
         let Instruction::StepOr(_, otherwise) =
             &mut self.instructions[id.index()]
         else {
-            unreachable!("only a `StepOr` has its target set later");
+            unreachable!("only a `StepOr` is patched");
         };
-        *otherwise = target;
+        *otherwise = end;
     }
 
     /// The relations the rules find in `linkage`, grouped by rule in file

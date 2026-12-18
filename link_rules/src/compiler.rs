@@ -96,7 +96,7 @@ impl<R: LinkRelation> Program<R> {
 
     /// A trip's path, then `match`. Returns where it begins.
     fn trip<S: Compile<R>>(&mut self, path: &Path<R, S>) -> InstructionId {
-        let entry = self.next_id();
+        let entry = self.end();
         self._compile(path);
         self.push(Instruction::Match);
         entry
@@ -114,8 +114,8 @@ impl<R: LinkRelation> Program<R> {
             quantifier,
         }: &Repeat<R, S>,
     ) {
-        let step_or = self.next_id();
-        self.push(Instruction::StepOr(step.clone(), step_or));
+        let step_or =
+            self.push(Instruction::StepOr(step.clone(), self.end()));
         if let Some(name) = save {
             self._compile(name);
         }
@@ -125,8 +125,7 @@ impl<R: LinkRelation> Program<R> {
                 self.push(Instruction::Jmp(step_or));
             }
         }
-        let end = self.next_id();
-        self.set_target(step_or, end);
+        self.patch(step_or);
     }
 }
 
