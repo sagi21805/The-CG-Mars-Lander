@@ -85,7 +85,12 @@ fn item<'s, R: LinkRelation, S: Scope<'s>>(
     Ok(match input.parse::<Option<Quantifier>>()? {
         Some(quantifier) => {
             let save = name
-                .map(|name| spanned(name, scope.nested_save(name.text)))
+                .map(|name| {
+                    spanned(
+                        name,
+                        scope.repeated_save(name.text, quantifier),
+                    )
+                })
                 .transpose()?;
             vec![Move::Repeat(Repeat {
                 step,
