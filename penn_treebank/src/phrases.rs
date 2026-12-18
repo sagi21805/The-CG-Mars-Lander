@@ -65,12 +65,17 @@ impl<'s> Tree<'s> {
     ///
     /// If `word_spans` doesn't hold one span per word.
     pub fn phrases(&self, word_spans: &[Span]) -> Phrases {
-        let mut word_spans = word_spans.iter();
-        let mut phrases = Vec::new();
-        self.push_phrases(&mut word_spans, &mut phrases);
-        assert!(word_spans.next().is_none(), "more spans than words");
-        phrases.sort();
-        Phrases(phrases)
+        let mut reader = PhraseReader {
+            word_spans: word_spans.iter(),
+            phrases: Vec::new(),
+        };
+        self.cover(&mut reader);
+        assert!(
+            reader.word_spans.next().is_none(),
+            "more spans than words"
+        );
+        reader.phrases.sort();
+        Phrases(reader.phrases)
     }
 
     /// The span of each word in `sentence`, for a tree whose words are
@@ -82,31 +87,32 @@ impl<'s> Tree<'s> {
         &self,
         sentence: &str,
     ) -> Result<Vec<Span>, AlignError> {
-        let mut at = 0;
-        self.words()
-            .into_iter()
-            .map(|word| {
-                let text = word.source_text();
-                let start =
-                    sentence.len() - sentence[at..].trim_start().len();
-                // `starts_with` rather than `find`, so a word can't jump
-                // ahead to a later copy of itself.
-                sentence[start..]
-                    .starts_with(text)
-                    .then(|| {
-                        at = start + text.len();
-                        Span { start, end: at }
-                    })
-                    .ok_or_else(|| AlignError::new(start, text))
-            })
-            .collect()
+        let mut end = 0;
+        let mut spans = Vec::new();
+        for word in self.words() {
+            let text = word.source_text();
+            // The first byte after `end` that isn't a space.
+            let start =
+                sentence.len() - sentence[end..].trim_start().len();
+            // `starts_with` rather than `find`, so a word can't jump ahead
+            // to a later copy of itself.
+            if !sentence[start..].starts_with(text) {
+                return Err(AlignError::new(start, text));
+            }
+            end = start + text.len();
+            spans.push(Span { start, end });
+        }
+        Ok(spans)
     }
 
     /// The words, left to right.
     fn words(&self) -> Vec<&Word<'s>> {
-        let mut words = Vec::new();
-        self.push_words(&mut words);
-        words
+        match self {
+            Self::Phrase(phrase) => {
+                phrase.children.iter().flat_map(Self::words).collect()
+            }
+            Self::Word(word) => vec![word],
+        }
     }
 }
 
@@ -127,17 +133,13 @@ impl Score {
     /// used once.
     pub fn new(gold: &Phrases, test: &Phrases) -> Self {
         let mut unused = gold.0.clone();
-        let shared = test
-            .0
-            .iter()
-            .filter(|phrase| match unused.binary_search(phrase) {
-                Ok(at) => {
-                    unused.remove(at);
-                    true
-                }
-                Err(_) => false,
-            })
-            .count();
+        let mut shared = 0;
+        for phrase in &test.0 {
+            if let Ok(at) = unused.binary_search(phrase) {
+                unused.remove(at);
+                shared += 1;
+            }
+        }
         Self {
             shared,
             gold: gold.0.len(),
@@ -178,67 +180,41 @@ impl From<Range<usize>> for Span {
     }
 }
 
-/// A node of a tree, which collects its words and phrases by collecting
-/// its children's.
-trait Constituent<'s> {
-    /// Pushes the node's words, left to right.
-    fn push_words<'t>(&'t self, words: &mut Vec<&'t Word<'s>>);
-
-    /// Pushes the node's phrases, takes each word's span from
-    /// `word_spans` in order, and returns the node's span.
-    fn push_phrases(
-        &self,
-        word_spans: &mut slice::Iter<Span>,
-        phrases: &mut Vec<PhraseSpan>,
-    ) -> Span;
+/// Reads a tree's phrases, and gives each word the next span.
+struct PhraseReader<'a> {
+    /// The spans of the words not read yet.
+    word_spans: slice::Iter<'a, Span>,
+    /// The phrases read so far.
+    phrases: Vec<PhraseSpan>,
 }
 
-impl<'s> Constituent<'s> for Tree<'s> {
-    fn push_words<'t>(&'t self, words: &mut Vec<&'t Word<'s>>) {
-        match self {
-            Self::Phrase(phrase) => phrase.push_words(words),
-            Self::Word(word) => word.push_words(words),
-        }
-    }
+/// A node of a tree, which knows the part of the sentence it covers.
+trait Cover {
+    /// The node's span. A phrase also adds itself to `reader`.
+    fn cover(&self, reader: &mut PhraseReader) -> Span;
+}
 
-    fn push_phrases(
-        &self,
-        word_spans: &mut slice::Iter<Span>,
-        phrases: &mut Vec<PhraseSpan>,
-    ) -> Span {
+impl Cover for Tree<'_> {
+    fn cover(&self, reader: &mut PhraseReader) -> Span {
         match self {
-            Self::Phrase(phrase) => {
-                phrase.push_phrases(word_spans, phrases)
-            }
-            Self::Word(word) => word.push_phrases(word_spans, phrases),
+            Self::Phrase(phrase) => phrase.cover(reader),
+            Self::Word(word) => word.cover(reader),
         }
     }
 }
 
-impl<'s> Constituent<'s> for Phrase<'s> {
-    fn push_words<'t>(&'t self, words: &mut Vec<&'t Word<'s>>) {
-        for child in &self.children {
-            child.push_words(words);
+impl Cover for Phrase<'_> {
+    /// From its first word's start to its last word's end.
+    ///
+    /// `(ADJP (RB privately) (VBN managed))` -> `4..21`
+    fn cover(&self, reader: &mut PhraseReader) -> Span {
+        // A phrase has at least one child, as the parser guarantees.
+        let mut span = self.children[0].cover(reader);
+        for child in &self.children[1..] {
+            span.end = child.cover(reader).end;
         }
-    }
-
-    fn push_phrases(
-        &self,
-        word_spans: &mut slice::Iter<Span>,
-        phrases: &mut Vec<PhraseSpan>,
-    ) -> Span {
-        let mut covered = self
-            .children
-            .iter()
-            .map(|child| child.push_phrases(word_spans, phrases));
-        let first = covered.next().expect("a phrase has a child");
-        let end = covered.last().map_or(first.end, |last| last.end);
-        let span = Span {
-            start: first.start,
-            end,
-        };
         if self.tag != PhraseTag::ROOT {
-            phrases.push(PhraseSpan {
+            reader.phrases.push(PhraseSpan {
                 span,
                 tag: self.tag,
             });
@@ -247,16 +223,11 @@ impl<'s> Constituent<'s> for Phrase<'s> {
     }
 }
 
-impl<'s> Constituent<'s> for Word<'s> {
-    fn push_words<'t>(&'t self, words: &mut Vec<&'t Word<'s>>) {
-        words.push(self);
-    }
-
-    fn push_phrases(
-        &self,
-        word_spans: &mut slice::Iter<Span>,
-        _: &mut Vec<PhraseSpan>,
-    ) -> Span {
-        *word_spans.next().expect("one span per word")
+impl Cover for Word<'_> {
+    /// The next of the given spans.
+    ///
+    /// `(RB privately)` -> `4..13`
+    fn cover(&self, reader: &mut PhraseReader) -> Span {
+        *reader.word_spans.next().expect("one span per word")
     }
 }
