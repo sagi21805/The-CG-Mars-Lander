@@ -31,7 +31,7 @@ Read the PDFs (`pdftotext` works) before designing the CG encoding or the databa
 
 ## Language and tooling
 
-- Rust, edition 2024, stable toolchain. Follow the `rust-style` skill for all Rust code.
+- Rust, edition 2024, on a dated nightly pinned in `rust-toolchain.toml`, for pattern types (`link_rules`'s `valid_range!`). The submodule keeps its own stable toolchain. Follow the `rust-style` skill for all Rust code.
 - The root `Cargo.toml` is the `the-cg-mars-lander` package and the workspace, with members `conceptual_graphs` and `link_rules`. Shared dependencies, including the path to `link-grammar` (`link-grammar-rust-bindings/link-grammar`), are in `[workspace.dependencies]`. The workspace excludes the submodule, which has its own workspace.
 
 ## Setup and commands

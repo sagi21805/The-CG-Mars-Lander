@@ -11,6 +11,8 @@ mod link_pattern;
 use conceptual_graphs::ConceptualRelation;
 use link_grammar::{LinkRelation, LinkSide};
 
+use crate::valid_range::valid_range;
+
 pub(crate) use link_pattern::{
     LinkPattern, Links, Matching, SUBSCRIPT_POSITIONS,
 };
@@ -143,23 +145,25 @@ impl<'a> TryFrom<&'a str> for ConceptOutput {
     }
 }
 
-/// Where a rule keeps a saved word, by the order the walk saves names.
-///
-/// `^.L:subj, ^.R:v` -> `subj` is slot 0, `v` is slot 1
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Slot(u16);
+valid_range! {
+    /// Where a rule keeps a saved word, by the order the walk saves
+    /// names.
+    ///
+    /// `^.L:subj, ^.R:v` -> `subj` is slot 0, `v` is slot 1
+    pub(crate) struct Slot(u16 is 0..=0x7FFF);
+}
 
 impl Slot {
     /// The slot at `index`.
     pub(crate) fn new(index: usize) -> Self {
-        Self(
-            u16::try_from(index)
-                .expect("a rule saves fewer than 65536 names"),
-        )
+        u16::try_from(index)
+            .ok()
+            .and_then(Self::checked)
+            .expect("a rule saves fewer than 32768 names")
     }
 
     /// The position in the rule's saved words.
-    pub(crate) fn index(self) -> usize { usize::from(self.0) }
+    pub(crate) fn index(self) -> usize { usize::from(self.get()) }
 }
 
 /// A call of a concept from a saved word, which fills one field of the

@@ -6,7 +6,7 @@ use std::time::Instant;
 use conceptual_graphs::ConceptualGraph;
 use link_grammar::english::English;
 use link_grammar::{Dictionary, Sentence};
-use link_rules::FromLinkage;
+use link_rules::{FromLinkage, LanguageRules};
 
 /// The sentences to parse, one per line.
 const TEXT: &str = "The US government's privately managed Hungarian \
@@ -18,6 +18,9 @@ const TEXT: &str = "The US government's privately managed Hungarian \
 const DIAGRAM_WIDTH: usize = 8000;
 
 fn main() {
+    // Precompile the LazyLock, so the first run is normal.
+    let _ = English::program();
+
     let dictionary = Dictionary::new(English)
         .expect("the bundled English dictionary loads");
     for text in TEXT.lines().filter(|line| !line.is_empty()) {
@@ -30,14 +33,14 @@ fn main() {
             .expect("the sentence is short enough to parse");
         println!("Parse Time: {:?}", s.elapsed());
 
-        for linkage in sentence.linkages().take(1) {
-            println!("{}", linkage.diagram(DIAGRAM_WIDTH));
+        for linkage in sentence.linkages().take(100) {
+            // println!("{}", linkage.diagram(DIAGRAM_WIDTH));
             let g = Instant::now();
             let mut graph =
                 ConceptualGraph::from_linkage(&sentence, &linkage);
             graph.reduce();
             println!("Graph Time: {:?}", g.elapsed());
-            println!("{graph:#}");
+            // println!("{graph:#}");
         }
     }
 }

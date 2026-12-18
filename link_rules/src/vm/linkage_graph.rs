@@ -3,6 +3,8 @@
 
 use link_grammar::{Language, Link, LinkSide, Linkage, Word};
 
+use crate::valid_range::valid_range;
+
 /// The linkage's words and links, each pointing at the other.
 pub(super) struct LinkageGraph<'l, L: Language> {
     /// Each word and the links on each side of it, by [`WordIndex`].
@@ -28,11 +30,8 @@ impl<'l, L: Language> LinkageGraph<'l, L> {
     }
 
     /// The word at `index`.
-    pub(super) fn word(
-        &self,
-        WordIndex(index): WordIndex,
-    ) -> &WordNode<'l, L> {
-        &self.words[index]
+    pub(super) fn word(&self, index: WordIndex) -> &WordNode<'l, L> {
+        &self.words[index.index()]
     }
 
     /// The link at `id`.
@@ -83,6 +82,20 @@ impl<'l, L: Language> WordNode<'l, L> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LinkId(usize);
 
-/// A word's position in the linkage, as a link names its ends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct WordIndex(pub(super) usize);
+valid_range! {
+    /// A word's position in the linkage, as a link names its ends.
+    pub(super) struct WordIndex(u16 is 0..=0x7FFF);
+}
+
+impl WordIndex {
+    /// The word at `position`, which a link of the linkage names.
+    pub(super) fn new(position: usize) -> Self {
+        u16::try_from(position)
+            .ok()
+            .and_then(Self::checked)
+            .expect("a linkage has fewer than 32768 words")
+    }
+
+    /// The position in the linkage's words.
+    pub(super) fn index(self) -> usize { usize::from(self.get()) }
+}

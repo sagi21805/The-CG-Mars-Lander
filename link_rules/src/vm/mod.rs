@@ -49,7 +49,7 @@ impl<'l, L: Language> Matcher<'l, L> {
             self.graph
                 .links_beside(word, step.side)
                 .find(|link| pattern.matches(link.label))
-                .map(|link| WordIndex(link.word(step.side)))
+                .map(|link| WordIndex::new(link.word(step.side)))
         })
     }
 
@@ -85,7 +85,7 @@ impl<'l, L: Language> Matcher<'l, L> {
         for trip in &rule.trips {
             walk.run(Position {
                 pc: trip.entry,
-                word: WordIndex(link.word(trip.side)),
+                word: WordIndex::new(link.word(trip.side)),
             })?;
         }
         // One concept per field, in field order. The first call that stops
