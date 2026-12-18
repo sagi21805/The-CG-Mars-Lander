@@ -5,7 +5,7 @@ use std::iter::once;
 
 use link_grammar::{LinkRelation, LinkSide};
 
-use super::stream::{Braced, Parse, ParseStream, Punctuated};
+use super::stream::{Braced, Parse, ParseStream};
 use super::token::Ident;
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
@@ -18,11 +18,9 @@ pub(super) fn block<'s, R: LinkRelation, O: Parse<'s>>(
     input: &mut ParseStream<'s>,
 ) -> Result<Walk<R, O, Ident<'s>>, SpannedError> {
     let Braced(trips) = Braced::parse_with(input, |input| {
-        Punctuated::<_, Token![,]>::parse_with(input, trip::<R, O>)
+        input.separated::<Token![,], _>(trip::<R, O>)
     })?;
-    Ok(Walk {
-        trips: trips.into_iter().collect(),
-    })
+    Ok(Walk { trips })
 }
 
 /// `origin [ ":" name ] { "->" item }`, starting at an `O`.
@@ -30,14 +28,17 @@ fn trip<'s, R: LinkRelation, O: Parse<'s>>(
     input: &mut ParseStream<'s>,
 ) -> Result<Trip<R, O, Ident<'s>>, SpannedError> {
     let origin = input.parse()?;
-    let mut path = Path(Vec::new());
+    let mut moves = Vec::new();
     if input.eat::<Token![:]>() {
-        path.0.push(Move::Save(input.parse()?));
+        moves.push(Move::Save(input.parse()?));
     }
     while input.eat::<Token![->]>() {
-        path.0.extend(item(input)?);
+        moves.extend(item(input)?);
     }
-    Ok(Trip { origin, path })
+    Ok(Trip {
+        origin,
+        path: Path(moves),
+    })
 }
 
 /// `"^" side`, the only origin a rule has, because it reads saved words
@@ -70,18 +71,18 @@ impl<'s> Parse<'s> for ConceptOrigin {
 /// `[X].L:a*` -> `Repeat { step: [X].L, save: Some(a), quantifier: Star }`
 fn item<'s, R: LinkRelation>(
     input: &mut ParseStream<'s>,
-) -> Result<Path<R, Ident<'s>>, SpannedError> {
+) -> Result<Vec<Move<R, Ident<'s>>>, SpannedError> {
     let step = input.parse()?;
     let save = input
         .eat::<Token![:]>()
         .then(|| input.parse())
         .transpose()?;
     Ok(match input.parse::<Option<Quantifier>>()? {
-        Some(quantifier) => Path(vec![Move::Repeat(Repeat {
+        Some(quantifier) => vec![Move::Repeat(Repeat {
             step,
             save,
             quantifier,
-        })]),
+        })],
         None => {
             once(Move::Step(step)).chain(save.map(Move::Save)).collect()
         }

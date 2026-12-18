@@ -1,7 +1,5 @@
 //! Reading a source one token at a time, after `syn::parse`.
 
-use std::marker::PhantomData;
-
 use super::token::{
     CloseBrace, CloseBracket, CloseParen, OpenBrace, OpenBracket,
     OpenParen, Token, after_trivia, starts_token,
@@ -102,6 +100,21 @@ impl<'s> ParseStream<'s> {
         T::parse(self)
     }
 
+    /// One or more of what `item` reads, with a `P` between them and none
+    /// after the last.
+    ///
+    /// `[S | O]` -> `S`, `O`
+    pub(crate) fn separated<P: Token<'s>, T>(
+        &mut self,
+        item: impl Fn(&mut Self) -> Result<T, SpannedError>,
+    ) -> Result<Vec<T>, SpannedError> {
+        let mut items = vec![item(self)?];
+        while self.eat::<P>() {
+            items.push(item(self)?);
+        }
+        Ok(items)
+    }
+
     /// The error `kind` at the next token, or an unknown character if no
     /// token starts there.
     pub(crate) fn error(&self, kind: ErrorKind) -> SpannedError {
@@ -116,52 +129,6 @@ impl<'s> ParseStream<'s> {
 
     /// The unread text from the next token on.
     fn rest(&self) -> &'s str { &self.source[self.offset..] }
-}
-
-/// One or more `T` with a `P` between them.
-///
-/// This struct does not allow a trailing `P` at the end of the sequence.
-pub(crate) struct Punctuated<T, P> {
-    /// The items, in order.
-    items: Vec<T>,
-    /// What separates them.
-    separator: PhantomData<P>,
-}
-
-impl<T, P> Punctuated<T, P> {
-    /// Reads one or more of what `item` reads.
-    pub(crate) fn parse_with<'s>(
-        input: &mut ParseStream<'s>,
-        item: fn(&mut ParseStream<'s>) -> Result<T, SpannedError>,
-    ) -> Result<Self, SpannedError>
-    where
-        P: Token<'s>,
-    {
-        let mut items = vec![item(input)?];
-        while input.eat::<P>() {
-            items.push(item(input)?);
-        }
-        Ok(Self {
-            items,
-            separator: PhantomData,
-        })
-    }
-
-    /// How many items there are.
-    pub(crate) fn len(&self) -> usize { self.items.len() }
-}
-
-impl<'s, T: Parse<'s>, P: Token<'s>> Parse<'s> for Punctuated<T, P> {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        Self::parse_with(input, T::parse)
-    }
-}
-
-impl<T, P> IntoIterator for Punctuated<T, P> {
-    type IntoIter = std::vec::IntoIter<T>;
-    type Item = T;
-
-    fn into_iter(self) -> Self::IntoIter { self.items.into_iter() }
 }
 
 /// A type for what stands between a pair of delimiters.

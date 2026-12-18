@@ -2,7 +2,7 @@
 
 use link_grammar::LinkRelation;
 
-use super::stream::{Bracketed, Parse, ParseStream, Punctuated};
+use super::stream::{Bracketed, Parse, ParseStream};
 use super::token::UpperWord;
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
@@ -12,9 +12,10 @@ use crate::hir::{
 /// `"[" link { "|" link } "]"`, in list order.
 impl<'s, R: LinkRelation> Parse<'s> for Links<R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let Bracketed(links): Bracketed<Punctuated<_, Token![|]>> =
-            input.parse()?;
-        Ok(Self(links.into_iter().collect()))
+        let Bracketed(patterns) = Bracketed::parse_with(input, |input| {
+            input.separated::<Token![|], _>(LinkPattern::parse)
+        })?;
+        Ok(Self(patterns))
     }
 }
 

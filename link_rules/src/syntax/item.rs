@@ -4,7 +4,7 @@
 use conceptual_graphs::{ConceptualRelation, RelationKind};
 use link_grammar::LinkRelation;
 
-use super::stream::{Parenthesized, Parse, ParseStream, Punctuated};
+use super::stream::{Parenthesized, Parse, ParseStream};
 use super::token::{Ident, UpperWord};
 use super::walk::block;
 use crate::error::{ErrorKind, SpannedError};
@@ -107,9 +107,10 @@ impl<'s> Parse<'s> for ConceptualRelation<Argument<'s>> {
                     ErrorKind::UnknownRelation(name.text.to_owned()),
                 )
             })?;
-        let Parenthesized(arguments): Parenthesized<
-            Punctuated<_, Token![,]>,
-        > = input.parse()?;
+        let Parenthesized(arguments) =
+            Parenthesized::parse_with(input, |input| {
+                input.separated::<Token![,], _>(Argument::parse)
+            })?;
         if arguments.len() != kind.arity() {
             return Err(SpannedError::new(
                 name.at,

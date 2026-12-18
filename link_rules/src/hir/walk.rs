@@ -33,19 +33,6 @@ pub(crate) struct AnchorOrigin(pub LinkSide);
 #[derive(Debug)]
 pub(crate) struct Path<R: LinkRelation, N>(pub Vec<Move<R, N>>);
 
-impl<R: LinkRelation, N> IntoIterator for Path<R, N> {
-    type IntoIter = std::vec::IntoIter<Move<R, N>>;
-    type Item = Move<R, N>;
-
-    fn into_iter(self) -> Self::IntoIter { self.0.into_iter() }
-}
-
-impl<R: LinkRelation, N> FromIterator<Move<R, N>> for Path<R, N> {
-    fn from_iter<I: IntoIterator<Item = Move<R, N>>>(moves: I) -> Self {
-        Self(moves.into_iter().collect())
-    }
-}
-
 /// One move of a path, as a regex over a linkage's links.
 #[derive(Debug)]
 pub(crate) enum Move<R: LinkRelation, N> {
