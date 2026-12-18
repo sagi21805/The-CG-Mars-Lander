@@ -88,11 +88,16 @@ impl<'l, L: Language> Matcher<'l, L> {
                 word: WordIndex(link.word(trip.side)),
             })?;
         }
-        rule.output
-            .try_map(|call| {
-                walk.call(call).map(|words| self.concept(&words)).ok_or(())
-            })
-            .ok()
+        // One concept per field, in field order. The first call that stops
+        // at a step gives `None`, so the rule gives no relation.
+        let concepts = rule
+            .output
+            .arguments()
+            .into_iter()
+            .map(|&call| walk.call(call).map(|found| self.concept(&found)))
+            .collect::<Option<Vec<_>>>()?;
+        // The arity was checked when the rule was parsed.
+        Some(rule.output.kind().join(concepts))
     }
 
     /// The concept whose words a call collected.

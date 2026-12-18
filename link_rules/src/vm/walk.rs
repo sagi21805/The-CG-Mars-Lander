@@ -2,6 +2,7 @@
 //! words each concept call collects from them.
 
 use std::collections::BTreeSet;
+use std::mem;
 
 use link_grammar::Language;
 
@@ -17,8 +18,8 @@ pub(super) struct Walk<'m, 'l, L: Language> {
     matcher: &'m Matcher<'l, L>,
     /// The word in each of the rule's slots, once the trips save it.
     saved: Vec<Option<WordIndex>>,
-    /// The words of the concept call that is running.
-    building: Option<ConceptWords>,
+    /// The words the concept call that is running has collected.
+    words: ConceptWords,
 }
 
 impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
@@ -28,7 +29,7 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         Self {
             matcher,
             saved: vec![None; slots],
-            building: None,
+            words: ConceptWords::default(),
         }
     }
 
@@ -57,10 +58,7 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                     at.pc = at.pc.next();
                 }
                 Instruction::Capture(output) => {
-                    self.building
-                        .as_mut()
-                        .expect("only a concept's trips capture")
-                        .add(*output, at.word);
+                    self.words.add(*output, at.word);
                     at.pc = at.pc.next();
                 }
                 Instruction::Jmp(target) => at.pc = *target,
@@ -82,11 +80,11 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
              saved once on every path",
         );
         let program = self.matcher.program;
-        self.building = Some(ConceptWords::default());
+        self.words = ConceptWords::default();
         for &pc in &program.concepts[call.concept.index()].trips {
             self.run(Position { pc, word })?;
         }
-        self.building.take()
+        Some(mem::take(&mut self.words))
     }
 }
 
