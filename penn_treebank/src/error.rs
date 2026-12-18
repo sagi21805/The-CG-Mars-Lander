@@ -37,3 +37,24 @@ pub(crate) enum ErrorKind {
     #[error("unknown tag `{0}`")]
     UnknownTag(String),
 }
+
+/// A tree's word that isn't next in its sentence. Prints as
+/// ``byte 12: `Dollars` is not next in the sentence``.
+#[derive(Debug, thiserror::Error)]
+#[error("byte {at}: `{word}` is not next in the sentence")]
+pub struct AlignError {
+    /// The byte of the sentence where the word should start.
+    at: usize,
+    /// The word, as the sentence would write it.
+    word: String,
+}
+
+impl AlignError {
+    /// The word `word` missing at the byte `at`.
+    pub(crate) fn new(at: usize, word: &str) -> Self {
+        Self {
+            at,
+            word: word.to_owned(),
+        }
+    }
+}

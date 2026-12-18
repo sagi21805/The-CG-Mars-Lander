@@ -119,7 +119,7 @@ pub enum PosTag {
 /// The category of a phrase (Table 3). No phrase tag is also a
 /// [`PosTag`], so the tag alone says whether a node is a phrase or a
 /// word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PhraseTag {
     /// Adjective phrase
     ADJP,
