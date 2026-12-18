@@ -6,6 +6,7 @@ use std::env;
 use std::error::Error;
 
 use conceptual_graphs::ConceptualGraph;
+use extend::ext;
 use link_grammar::english::English;
 use link_grammar::{Dictionary, Linkage, Sentence};
 use link_rules::FromLinkage;
@@ -15,13 +16,14 @@ use penn_treebank::{Phrases, Score, Span, Tree};
 /// linkages with stanza's tree of it, given as the second.
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
-    let (Some(text), Some(gold_tree)) = (args.next(), args.next()) else {
+    let (Some(text), Some(stanza_tree)) = (args.next(), args.next())
+    else {
         return Err(
             "usage: the-cg-mars-lander SENTENCE STANZA_TREE".into()
         );
     };
 
-    let stanza = Tree::try_from(gold_tree.as_str())?;
+    let stanza = Tree::try_from(stanza_tree.as_str())?;
     let gold = stanza.phrases(&stanza.word_spans_in(&text)?);
 
     let dictionary = Dictionary::new(English)?;
@@ -38,8 +40,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The linkage whose tree is closest to `gold`, its position and its
-/// score. The linkages come cheapest first, so on a tie the cheapest
+/// The linkage whose phrases are closest to `gold`, its position and its
+/// score. The linkages come cheapest first, so on a tie the cheaper one
 /// wins.
 fn closest_linkage<'s>(
     sentence: &'s Sentence,
@@ -47,13 +49,10 @@ fn closest_linkage<'s>(
 ) -> Option<(usize, Linkage<'s>, Score)> {
     let mut best: Option<(usize, Linkage, Score)> = None;
     for (index, linkage) in sentence.linkages().enumerate() {
-        let text = linkage.constituent_tree();
-        // A word with a bracket in it, such as `(`, breaks link grammar's
-        // tree, so that linkage is skipped.
-        let Ok(tree) = Tree::try_from(text.as_str()) else {
+        let Some(phrases) = linkage.phrases() else {
             continue;
         };
-        let score = Score::new(gold, &tree.phrases(&leaf_spans(&linkage)));
+        let score = Score::new(gold, &phrases);
         // Strictly greater, so a tie keeps the earlier linkage.
         if best.as_ref().is_none_or(|(_, _, best)| score > *best) {
             best = Some((index, linkage, score));
@@ -62,14 +61,31 @@ fn closest_linkage<'s>(
     best
 }
 
-/// The bytes of each word between the walls, which are the leaves of
-/// [`Linkage::constituent_tree`].
-fn leaf_spans(linkage: &Linkage) -> Vec<Span> {
-    let words = linkage.words();
-    let between_walls = words.len() - 2;
-    words
-        .skip(1)
-        .take(between_walls)
-        .map(|word| Span::from(word.bytes()))
-        .collect()
+/// The phrases of a linkage, as link grammar's own tree of it gives them.
+#[ext(name = LinkagePhrases)]
+impl Linkage<'_> {
+    /// The phrases of the linkage's tree, or `None` when that tree
+    /// doesn't parse, as when a word holds a bracket.
+    ///
+    /// `(S (NP the (ADJP (ADVP privately) managed.v) firm.n) ..)`
+    /// -> `S 0..32`, `NP 0..26`, `ADJP 4..21`, `ADVP 4..13`, ..
+    fn phrases(&self) -> Option<Phrases> {
+        let printed = self.constituent_tree();
+        let tree = Tree::try_from(printed.as_str()).ok()?;
+        Some(tree.phrases(&self.word_spans()))
+    }
+
+    /// The span of each word in the tree. Link grammar's words, such as
+    /// `managed.v`, aren't the sentence's text, but the library knows
+    /// where each came from. The tree leaves out the two walls.
+    fn word_spans(&self) -> Vec<Span> {
+        let words = self.words();
+        // `LEFT-WALL` comes first, and `RIGHT-WALL` last.
+        let between_walls = words.len() - 2;
+        words
+            .skip(1)
+            .take(between_walls)
+            .map(|word| Span::from(word.bytes()))
+            .collect()
+    }
 }
