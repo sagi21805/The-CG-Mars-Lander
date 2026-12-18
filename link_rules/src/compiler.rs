@@ -7,8 +7,8 @@ use link_grammar::{LinkRelation, LinkSide};
 
 use crate::Program;
 use crate::hir::{
-    CallId, Calls, CheckedFile, ConceptCall, ConceptOrigin, ConceptOutput,
-    Links, Move, Path, Quantifier, Repeat, Rule, Step, Walk,
+    ConceptCall, ConceptOrigin, ConceptOutput, File, Links, Move, Path,
+    Quantifier, Repeat, Rule, Slot, Step, Walk,
 };
 
 /// What the matcher needs to try one rule.
@@ -20,7 +20,9 @@ pub(crate) struct RuleEntry<R: LinkRelation> {
     pub trips: Vec<RuleTrip>,
     /// The relation the rule builds once its trips match, with the call
     /// whose words make each field's concept.
-    pub output: ConceptualRelation<CallId>,
+    pub output: ConceptualRelation<ConceptCall>,
+    /// How many words the trips save.
+    pub slots: usize,
 }
 
 /// Where one of a rule's trips begins.
@@ -54,9 +56,8 @@ pub(crate) enum Instruction<R: LinkRelation> {
     Step(Step<R>),
     /// Follows the first link that matches, or continues at the target.
     StepOr(Step<R>, InstructionId),
-    /// Walks a concept from the current word, and continues from the same
-    /// word.
-    Call(ConceptCall),
+    /// Keeps the current word in a slot of the rule.
+    Save(Slot),
     /// Adds the current word to an output of the concept call that is
     /// running.
     Capture(ConceptOutput),
@@ -146,7 +147,7 @@ impl<R: LinkRelation, T: Compile<R>> Compile<R> for [T] {
 
 /// The concepts, then the rules, so a rule's entry follows the concepts
 /// it calls.
-impl<R: LinkRelation> Compile<R> for CheckedFile<R> {
+impl<R: LinkRelation> Compile<R> for File<R> {
     fn compile(&self, program: &mut Program<R>) {
         program._compile(self.concepts.as_slice());
         program._compile(self.rules.as_slice());
@@ -185,6 +186,7 @@ impl<R: LinkRelation> Compile<R> for Rule<R> {
             anchor: self.anchor.clone(),
             trips,
             output: self.output,
+            slots: self.slots,
         });
     }
 }
@@ -207,14 +209,12 @@ impl<R: LinkRelation, S: Compile<R>> Compile<R> for Move<R, S> {
     }
 }
 
-/// A rule's save, one `call` per concept the relation calls on it.
+/// A rule's save.
 ///
-/// `:subj` calling noun as call 0 -> `call noun, 0`
-impl<R: LinkRelation> Compile<R> for Calls {
+/// `:subj` in slot 0 -> `save 0`
+impl<R: LinkRelation> Compile<R> for Slot {
     fn compile(&self, program: &mut Program<R>) {
-        for &call in &self.0 {
-            program.push(Instruction::Call(call));
-        }
+        program.push(Instruction::Save(*self));
     }
 }
 

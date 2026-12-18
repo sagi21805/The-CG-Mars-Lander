@@ -1,5 +1,5 @@
-//! One rule's trips from one starting link, and the words each concept
-//! call collects.
+//! One rule's trips from one starting link, the words they save, and the
+//! words each concept call collects from them.
 
 use std::collections::BTreeSet;
 
@@ -8,26 +8,26 @@ use link_grammar::Language;
 use super::Matcher;
 use super::linkage_graph::WordIndex;
 use crate::compiler::{Instruction, InstructionId};
-use crate::hir::{CallId, ConceptIndex, ConceptOutput};
+use crate::hir::{ConceptCall, ConceptOutput};
 
 /// One rule's trips from one starting link. Every step follows the first
 /// link that matches, so the walk never goes back.
 pub(super) struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'l, L>,
-    /// Each call's words, by [`CallId`], once it has run.
-    found: Vec<Option<ConceptWords>>,
+    /// The word in each of the rule's slots, once the trips save it.
+    saved: Vec<Option<WordIndex>>,
     /// The words of the concept call that is running.
     building: Option<ConceptWords>,
 }
 
 impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
-    /// A walk over `matcher`'s linkage of a rule that makes `calls`
-    /// calls.
-    pub(super) fn new(matcher: &'m Matcher<'l, L>, calls: usize) -> Self {
+    /// A walk over `matcher`'s linkage of a rule that saves `slots`
+    /// words.
+    pub(super) fn new(matcher: &'m Matcher<'l, L>, slots: usize) -> Self {
         Self {
             matcher,
-            found: (0..calls).map(|_| None).collect(),
+            saved: vec![None; slots],
             building: None,
         }
     }
@@ -52,9 +52,8 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                         None => at.pc = *otherwise,
                     }
                 }
-                Instruction::Call(call) => {
-                    let words = self.call(call.concept, at.word)?;
-                    self.found[call.id.index()] = Some(words);
+                Instruction::Save(slot) => {
+                    self.saved[slot.index()] = Some(at.word);
                     at.pc = at.pc.next();
                 }
                 Instruction::Capture(output) => {
@@ -70,28 +69,24 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         }
     }
 
-    /// The words `concept` collects from `word`, or `None` when one of its
-    /// trips stops at a step. Concepts don't call concepts, so this runs
-    /// one level below the rule's trip.
-    fn call(
+    /// The words `call` collects from its saved word, once the rule's
+    /// trips have matched, or `None` when one of its concept's trips stops
+    /// at a step. Concepts don't call concepts, so this runs one level
+    /// below the rule's trips.
+    pub(super) fn call(
         &mut self,
-        concept: ConceptIndex,
-        word: WordIndex,
+        call: ConceptCall,
     ) -> Option<ConceptWords> {
+        let word = self.saved[call.slot.index()].expect(
+            "the trips matched, and each name the relation reads is \
+             saved once on every path",
+        );
         let program = self.matcher.program;
         self.building = Some(ConceptWords::default());
-        for &pc in &program.concepts[concept.index()].trips {
+        for &pc in &program.concepts[call.concept.index()].trips {
             self.run(Position { pc, word })?;
         }
         self.building.take()
-    }
-
-    /// The words `call` collected, once the rule's trips have matched.
-    pub(super) fn take(&mut self, call: CallId) -> ConceptWords {
-        self.found[call.index()].take().expect(
-            "every call ran, because each name the relation reads is \
-             saved once on every path",
-        )
     }
 }
 

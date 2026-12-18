@@ -28,7 +28,7 @@ impl<'l, L: Language> Matcher<'l, L> {
     /// `program`, ready to run over `linkage`.
     pub(crate) fn new(
         program: &'static Program<L::Relation>,
-        linkage: &'l Linkage<'l, L>,
+        linkage: &'l Linkage<'_, L>,
     ) -> Self {
         Self {
             program,
@@ -67,20 +67,25 @@ impl<'l, L: Language> Matcher<'l, L> {
     }
 
     /// The relation that `rule` builds when it starts from `link`. Each
-    /// trip runs from its side of the link.
+    /// trip runs from its side of the link, then each field's concept is
+    /// called from its saved word, in field order.
     fn rule_relation(
         &self,
         rule: &RuleEntry<L::Relation>,
         link: &Link<L::Relation>,
     ) -> Option<FoundRelation<'l, L>> {
-        let mut walk = Walk::new(self, rule.output.arguments().len());
+        let mut walk = Walk::new(self, rule.slots);
         for trip in &rule.trips {
             walk.run(Position {
                 pc: trip.entry,
                 word: WordIndex(link.word(trip.side)),
             })?;
         }
-        Some(rule.output.map(|call| self.concept(&walk.take(call))))
+        rule.output
+            .try_map(|call| {
+                walk.call(call).map(|words| self.concept(&words)).ok_or(())
+            })
+            .ok()
     }
 
     /// The concept whose words a call collected.

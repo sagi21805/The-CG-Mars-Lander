@@ -1,11 +1,10 @@
 //! The tree form of a rules file, as `regex-syntax`'s `Hir` is for a
 //! regex. Its types follow the grammar. A walk is trips, a trip is an
 //! origin and a path, and a path is moves, each a step, a save or a
-//! repetition. The parser builds walks with names. In the checked
-//! form, which the compiler reads, a rule's save is the [`Calls`] the
-//! relation makes on that name, a concept saves to its
-//! [`ConceptOutput`]s, and each concept is kept once, which a call names
-//! by its [`ConceptIndex`].
+//! repetition. The parser reads a file straight into this checked
+//! form, which the compiler reads. A rule saves to a [`Slot`], a concept
+//! saves to its [`ConceptOutput`]s, and each concept is kept once, which
+//! a call names by its [`ConceptIndex`].
 
 mod link_pattern;
 
@@ -18,24 +17,25 @@ pub(crate) use link_pattern::{
 
 /// A checked file, with each concept once and the rules that call them.
 #[derive(Debug)]
-pub(crate) struct CheckedFile<R: LinkRelation> {
+pub(crate) struct File<R: LinkRelation> {
     /// Each concept's walk, by [`ConceptIndex`].
     pub concepts: Vec<Walk<R, ConceptOrigin, ConceptOutput>>,
     /// The rules, in file order.
     pub rules: Vec<Rule<R>>,
 }
 
-/// A rule with every save lowered to the calls it makes, and the
-/// relation it builds.
+/// A rule with every save resolved to its slot, and the relation it
+/// builds.
 #[derive(Debug)]
 pub(crate) struct Rule<R: LinkRelation> {
     /// The patterns a starting link may match.
     pub anchor: Links<R>,
     /// The written walk.
-    pub walk: Walk<R, AnchorOrigin, Calls>,
-    /// The call whose words make each field's concept. Its arity is how
-    /// many calls the rule makes.
-    pub output: ConceptualRelation<CallId>,
+    pub walk: Walk<R, AnchorOrigin, Slot>,
+    /// The call whose words make each field's concept.
+    pub output: ConceptualRelation<ConceptCall>,
+    /// How many names the walk saves.
+    pub slots: usize,
 }
 
 /// A block, which is trips in written order. `O` is where a trip may
@@ -140,32 +140,35 @@ impl<'a> TryFrom<&'a str> for ConceptOutput {
     }
 }
 
-/// The concepts a save calls, in field order. Empty when the relation
-/// doesn't read the name.
+/// Where a rule keeps a saved word, by the order the walk saves names.
 ///
-/// `:subj` in `Agent(noun(subj), verb(v))` -> `[noun as call 0]`
-#[derive(Debug)]
-pub(crate) struct Calls(pub Vec<ConceptCall>);
+/// `^.L:subj, ^.R:v` -> `subj` is slot 0, `v` is slot 1
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Slot(u16);
 
-/// A call of a concept, which fills one field of the relation.
+impl Slot {
+    /// The slot at `index`.
+    pub(crate) fn new(index: usize) -> Self {
+        Self(
+            u16::try_from(index)
+                .expect("a rule saves fewer than 65536 names"),
+        )
+    }
+
+    /// The position in the rule's saved words.
+    pub(crate) fn index(self) -> usize { usize::from(self.0) }
+}
+
+/// A call of a concept from a saved word, which fills one field of the
+/// relation.
+///
+/// `noun(subj)` with `subj` in slot 0 -> `noun from slot 0`
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ConceptCall {
     /// The concept.
     pub concept: ConceptIndex,
-    /// The field its words fill.
-    pub id: CallId,
-}
-
-/// A concept call's field, by its position in field order.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct CallId(u16);
-
-impl CallId {
-    /// The call that fills field `index`.
-    pub(crate) fn new(index: u16) -> Self { Self(index) }
-
-    /// The position in the relation's fields.
-    pub(crate) fn index(self) -> usize { usize::from(self.0) }
+    /// The slot of the word it starts from.
+    pub slot: Slot,
 }
 
 /// A concept's position in the file, in declaration order.

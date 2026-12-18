@@ -1,11 +1,12 @@
-//! A walk, read straight into the HIR's [`Walk`], with its origins in
-//! their final type and names where the saves go, down to a step's list
-//! of links and the label each link writes.
+//! A walk, read straight into the checked HIR's [`Walk`], with its
+//! origins in their final type and each save as its [`Scope`] resolves
+//! it, down to a step's list of links and the label each link writes.
 
 use std::iter::once;
 
 use link_grammar::{LinkRelation, LinkSide};
 
+use super::scope::{Scope, spanned};
 use super::stream::{Braced, Bracketed, Parse, ParseStream};
 use super::token::{Ident, UpperWord};
 use crate::error::{ErrorKind, SpannedError};
@@ -14,27 +15,31 @@ use crate::hir::{
     Quantifier, Repeat, SUBSCRIPT_POSITIONS, Step, Trip, Walk,
 };
 
-/// `"{" trip { "," trip } "}"`, whose trips start at an `O`.
-pub(super) fn block<'s, R: LinkRelation, O: Parse<'s>>(
+/// `"{" trip { "," trip } "}"`, whose trips start at an `O` and save to
+/// `scope`.
+pub(super) fn block<'s, R: LinkRelation, O: Parse<'s>, S: Scope<'s>>(
     input: &mut ParseStream<'s>,
-) -> Result<Walk<R, O, Ident<'s>>, SpannedError> {
+    scope: &mut S,
+) -> Result<Walk<R, O, S::Name>, SpannedError> {
     let Braced(trips) = Braced::parse_with(input, |input| {
-        input.separated::<Token![,], _>(trip::<R, O>)
+        input.separated::<Token![,], _>(|input| trip(input, scope))
     })?;
     Ok(Walk { trips })
 }
 
 /// `origin [ ":" name ] { "->" item }`, starting at an `O`.
-fn trip<'s, R: LinkRelation, O: Parse<'s>>(
+fn trip<'s, R: LinkRelation, O: Parse<'s>, S: Scope<'s>>(
     input: &mut ParseStream<'s>,
-) -> Result<Trip<R, O, Ident<'s>>, SpannedError> {
+    scope: &mut S,
+) -> Result<Trip<R, O, S::Name>, SpannedError> {
     let origin = input.parse()?;
     let mut moves = Vec::new();
     if input.eat::<Token![:]>() {
-        moves.push(Move::Save(input.parse()?));
+        let name: Ident = input.parse()?;
+        moves.push(Move::Save(spanned(name, scope.save(name.text))?));
     }
     while input.eat::<Token![->]>() {
-        moves.extend(item(input)?);
+        moves.extend(item(input, scope)?);
     }
     Ok(Trip {
         origin,
@@ -64,24 +69,34 @@ impl<'s> Parse<'s> for ConceptOrigin {
     }
 }
 
-/// `step [ ":" name ] [ quantifier ]`. A quantifier repeats the save too.
+/// `step [ ":" name ] [ quantifier ]`. A quantifier repeats the save too,
+/// so the save is resolved once the quantifier is known.
 ///
 /// `[X].L:a*` -> `Repeat { step: [X].L, save: Some(a), quantifier: Star }`
-fn item<'s, R: LinkRelation>(
+fn item<'s, R: LinkRelation, S: Scope<'s>>(
     input: &mut ParseStream<'s>,
-) -> Result<Vec<Move<R, Ident<'s>>>, SpannedError> {
+    scope: &mut S,
+) -> Result<Vec<Move<R, S::Name>>, SpannedError> {
     let step = input.parse()?;
-    let save = input
+    let name: Option<Ident> = input
         .eat::<Token![:]>()
         .then(|| input.parse())
         .transpose()?;
     Ok(match input.parse::<Option<Quantifier>>()? {
-        Some(quantifier) => vec![Move::Repeat(Repeat {
-            step,
-            save,
-            quantifier,
-        })],
+        Some(quantifier) => {
+            let save = name
+                .map(|name| spanned(name, scope.nested_save(name.text)))
+                .transpose()?;
+            vec![Move::Repeat(Repeat {
+                step,
+                save,
+                quantifier,
+            })]
+        }
         None => {
+            let save = name
+                .map(|name| spanned(name, scope.save(name.text)))
+                .transpose()?;
             once(Move::Step(step)).chain(save.map(Move::Save)).collect()
         }
     })

@@ -31,7 +31,7 @@ impl<'s, T: Parse<'s>> Parse<'s> for Option<T> {
                 *input = fork;
                 Ok(Some(value))
             }
-            Err(_) if fork.next_at() == input.next_at() => Ok(None),
+            Err(_) if fork.offset() == input.offset() => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -62,7 +62,7 @@ impl<'s> ParseStream<'s> {
     }
 
     /// The byte where the next token starts.
-    pub(crate) fn next_at(&self) -> usize { self.offset }
+    pub(crate) fn offset(&self) -> usize { self.offset }
 
     /// Whether no token is left.
     pub(crate) fn is_empty(&self) -> bool { self.rest().is_empty() }
@@ -99,7 +99,7 @@ impl<'s> ParseStream<'s> {
     /// `[S | O]` -> `S`, `O`
     pub(crate) fn separated<P: Token<'s>, T>(
         &mut self,
-        item: impl Fn(&mut Self) -> Result<T, SpannedError>,
+        mut item: impl FnMut(&mut Self) -> Result<T, SpannedError>,
     ) -> Result<Vec<T>, SpannedError> {
         let mut items = vec![item(self)?];
         while self.eat::<P>() {
@@ -117,7 +117,7 @@ impl<'s> ParseStream<'s> {
             }
             _ => kind,
         };
-        SpannedError::new(self.next_at(), kind)
+        SpannedError::new(self.offset(), kind)
     }
 
     /// The unread text from the next token on.

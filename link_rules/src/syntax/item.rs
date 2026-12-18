@@ -1,94 +1,131 @@
-//! The declarations of a rules file, and the relation a rule builds, each
-//! of which reads itself.
+//! The declarations of a rules file, read straight into the checked
+//! file, and the relation a rule builds. Each declaration sees the
+//! concepts above it.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use conceptual_graphs::{ConceptualRelation, RelationKind};
 use link_grammar::LinkRelation;
 
+use super::scope::{ConceptScope, RuleScope};
 use super::stream::{Parenthesized, Parse, ParseStream};
 use super::token::{Ident, UpperWord};
 use super::walk::block;
 use crate::error::{ErrorKind, SpannedError};
-use crate::hir::{AnchorOrigin, ConceptOrigin, Links, Walk};
+use crate::hir::{
+    ConceptCall, ConceptIndex, ConceptOrigin, ConceptOutput, File, Rule,
+    Walk,
+};
 
 /// `{ concept | rule }`
-pub(crate) struct File<'s, R: LinkRelation> {
-    /// The declarations, in file order.
-    pub declarations: Vec<Declaration<'s, R>>,
-}
-
-impl<'s, R: LinkRelation> Parse<'s> for File<'s, R> {
+impl<'s, R: LinkRelation> Parse<'s> for File<R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let mut declarations = Vec::new();
+        let mut declarations = Declarations::new();
+        let mut rules = Vec::new();
         while !input.is_empty() {
-            declarations.push(input.parse()?);
+            if input.eat::<Token![concept]>() {
+                declarations.concept(input)?;
+            } else {
+                rules.push(declarations.rule(input)?);
+            }
         }
-        Ok(Self { declarations })
-    }
-}
-
-/// `concept | rule`
-pub(crate) enum Declaration<'s, R: LinkRelation> {
-    /// A walk that rules call.
-    Concept(ItemConcept<'s, R>),
-    /// A walk from a link to a relation.
-    Rule(ItemRule<'s, R>),
-}
-
-impl<'s, R: LinkRelation> Parse<'s> for Declaration<'s, R> {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        if let Some(concept) = input.parse()? {
-            return Ok(Self::Concept(concept));
-        }
-        if let Some(rule) = input.parse()? {
-            return Ok(Self::Rule(rule));
-        }
-        Err(input.error(ErrorKind::Expected("a declaration")))
-    }
-}
-
-/// `"concept" ":" name block`
-pub(crate) struct ItemConcept<'s, R: LinkRelation> {
-    /// What rules call it by.
-    pub name: Ident<'s>,
-    /// Its walk, from the word the caller passes.
-    pub body: Walk<R, ConceptOrigin, Ident<'s>>,
-}
-
-impl<'s, R: LinkRelation> Parse<'s> for ItemConcept<'s, R> {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        input.parse::<Token![concept]>()?;
-        input.parse::<Token![:]>()?;
-        let name = input.parse()?;
-        let body = block(input)?;
-        Ok(Self { name, body })
-    }
-}
-
-/// `name "(" links ")" block "=>" relation ";"`
-pub(crate) struct ItemRule<'s, R: LinkRelation> {
-    /// The rule's name.
-    pub name: Ident<'s>,
-    /// The patterns a starting link may match.
-    pub anchor: Links<R>,
-    /// The written walk.
-    pub walk: Walk<R, AnchorOrigin, Ident<'s>>,
-    /// What a successful walk builds, with the concept of each field.
-    pub relation: ConceptualRelation<Argument<'s>>,
-}
-
-impl<'s, R: LinkRelation> Parse<'s> for ItemRule<'s, R> {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let name = input.parse()?;
-        let Parenthesized(anchor) = input.parse()?;
-        let walk = block(input)?;
-        input.parse::<Token![=>]>()?;
-        let relation = input.parse()?;
-        input.parse::<Token![;]>()?;
         Ok(Self {
-            name,
+            concepts: declarations.concepts,
+            rules,
+        })
+    }
+}
+
+/// What the declarations read so far have introduced.
+struct Declarations<'s, R: LinkRelation> {
+    /// The names of the rules and concepts.
+    declared: BTreeSet<&'s str>,
+    /// Each concept's index, by name, for the rules below to call. A
+    /// `BTreeMap`, so nothing depends on hash order.
+    concept_names: BTreeMap<&'s str, ConceptIndex>,
+    /// Each concept's walk, by index.
+    concepts: Vec<Walk<R, ConceptOrigin, ConceptOutput>>,
+}
+
+impl<'s, R: LinkRelation> Declarations<'s, R> {
+    /// Nothing declared yet.
+    fn new() -> Self {
+        Self {
+            declared: BTreeSet::new(),
+            concept_names: BTreeMap::new(),
+            concepts: Vec::new(),
+        }
+    }
+
+    /// Adds a rule's or a concept's name, which no other declaration has.
+    fn declare(&mut self, name: Ident<'s>) -> Result<(), SpannedError> {
+        if !self.declared.insert(name.text) {
+            let kind = ErrorKind::DuplicateName(name.text.to_owned());
+            return Err(SpannedError::new(name.at, kind));
+        }
+        Ok(())
+    }
+
+    /// The index of `name`, a concept declared above.
+    fn concept_index(
+        &self,
+        name: Ident<'s>,
+    ) -> Result<ConceptIndex, SpannedError> {
+        self.concept_names.get(name.text).copied().ok_or_else(|| {
+            let kind = ErrorKind::UnknownConcept(name.text.to_owned());
+            SpannedError::new(name.at, kind)
+        })
+    }
+
+    /// `":" name block`, after `concept`. Keeps the walk of a concept,
+    /// which has to save `words`.
+    fn concept(
+        &mut self,
+        input: &mut ParseStream<'s>,
+    ) -> Result<(), SpannedError> {
+        input.parse::<Token![:]>()?;
+        let name: Ident = input.parse()?;
+        self.declare(name)?;
+        let mut scope = ConceptScope::new();
+        let walk = block(input, &mut scope)?;
+        if !scope.saves_words() {
+            let kind =
+                ErrorKind::ConceptWithoutWords(name.text.to_owned());
+            return Err(SpannedError::new(name.at, kind));
+        }
+        let index = ConceptIndex::new(self.concepts.len());
+        self.concept_names.insert(name.text, index);
+        self.concepts.push(walk);
+        Ok(())
+    }
+
+    /// `name "(" links ")" block "=>" relation ";"`. The relation comes
+    /// after the walk, so it finds the slot of each name it reads.
+    fn rule(
+        &mut self,
+        input: &mut ParseStream<'s>,
+    ) -> Result<Rule<R>, SpannedError> {
+        let name = input.read().ok_or_else(|| {
+            input.error(ErrorKind::Expected("a declaration"))
+        })?;
+        self.declare(name)?;
+        let Parenthesized(anchor) = input.parse()?;
+        let mut scope = RuleScope::new();
+        let walk = block(input, &mut scope)?;
+        input.parse::<Token![=>]>()?;
+        let relation: ConceptualRelation<Argument> = input.parse()?;
+        input.parse::<Token![;]>()?;
+        let output = relation.try_map(|argument| {
+            Ok(ConceptCall {
+                concept: self.concept_index(argument.concept)?,
+                slot: scope.slot(argument.word)?,
+            })
+        })?;
+        Ok(Rule {
             anchor,
             walk,
-            relation,
+            output,
+            slots: scope.len(),
         })
     }
 }
@@ -125,7 +162,7 @@ impl<'s> Parse<'s> for ConceptualRelation<Argument<'s>> {
 }
 
 /// `name "(" name ")"`, a call of a concept from a saved word.
-pub(crate) struct Argument<'s> {
+struct Argument<'s> {
     /// The concept.
     pub concept: Ident<'s>,
     /// The saved name it starts from.

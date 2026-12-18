@@ -11,8 +11,8 @@ use crate::compiler::{
     Compile, ConceptEntry, Instruction, InstructionId, RuleEntry,
 };
 use crate::error::CompileError;
-use crate::lower::Lowering;
-use crate::syntax::{File, ParseStream};
+use crate::hir::File;
+use crate::syntax::ParseStream;
 use crate::vm::Matcher;
 
 /// A language's rules, compiled into one program.
@@ -34,13 +34,11 @@ pub struct Program<R: LinkRelation> {
 
 impl<R: LinkRelation> Program<R> {
     /// The program for the rules in `source`, or the first error in them.
-    /// It parses the file, lowers it into the checked HIR, then emits each
-    /// concept and rule forwards, setting a `StepOr`'s target once it is
-    /// known.
+    /// It parses the file into the checked HIR, then emits each concept
+    /// and rule forwards, setting a `StepOr`'s target once it is known.
     pub fn compile(source: &str) -> Result<Self, CompileError> {
         let file = ParseStream::new(source)
             .parse::<File<R>>()
-            .and_then(|file| Lowering::new().file(file))
             .map_err(|error| CompileError::new(source, error))?;
         let mut program = Self {
             instructions: Vec::new(),

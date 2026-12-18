@@ -4,7 +4,6 @@ mod compiler;
 mod error;
 mod hir;
 mod language_rules;
-mod lower;
 mod program;
 mod syntax;
 mod vm;
