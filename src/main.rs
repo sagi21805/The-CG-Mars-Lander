@@ -4,13 +4,12 @@
 
 use std::env;
 use std::error::Error;
-use std::ops::Range;
 
 use conceptual_graphs::ConceptualGraph;
 use link_grammar::english::English;
 use link_grammar::{Dictionary, Linkage, Sentence};
 use link_rules::FromLinkage;
-use penn_treebank::{Bracket, Score, Tree};
+use penn_treebank::{Phrases, Score, Span, Tree};
 
 /// Parses the sentence given as the first argument, and compares its
 /// linkages with stanza's tree of it, given as the second.
@@ -22,8 +21,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     };
 
-    let gold = Tree::try_from(gold_tree.as_str())?;
-    let gold = gold.brackets(&gold.word_spans(&text)?);
+    let stanza = Tree::try_from(gold_tree.as_str())?;
+    let gold = stanza.phrases(&stanza.word_spans_in(&text)?);
 
     let dictionary = Dictionary::new(English)?;
     let mut sentence = Sentence::new(&dictionary, &text)?;
@@ -44,7 +43,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// wins.
 fn closest_linkage<'s>(
     sentence: &'s Sentence,
-    gold: &[Bracket],
+    gold: &Phrases,
 ) -> Option<(usize, Linkage<'s>, Score)> {
     let mut best: Option<(usize, Linkage, Score)> = None;
     for (index, linkage) in sentence.linkages().enumerate() {
@@ -54,8 +53,7 @@ fn closest_linkage<'s>(
         let Ok(tree) = Tree::try_from(text.as_str()) else {
             continue;
         };
-        let score =
-            Score::new(gold, &tree.brackets(&leaf_spans(&linkage)));
+        let score = Score::new(gold, &tree.phrases(&leaf_spans(&linkage)));
         // Strictly greater, so a tie keeps the earlier linkage.
         if best.as_ref().is_none_or(|(_, _, best)| score > *best) {
             best = Some((index, linkage, score));
@@ -66,12 +64,12 @@ fn closest_linkage<'s>(
 
 /// The bytes of each word between the walls, which are the leaves of
 /// [`Linkage::constituent_tree`].
-fn leaf_spans(linkage: &Linkage) -> Vec<Range<usize>> {
+fn leaf_spans(linkage: &Linkage) -> Vec<Span> {
     let words = linkage.words();
     let between_walls = words.len() - 2;
     words
         .skip(1)
         .take(between_walls)
-        .map(|word| word.bytes())
+        .map(|word| Span::from(word.bytes()))
         .collect()
 }
