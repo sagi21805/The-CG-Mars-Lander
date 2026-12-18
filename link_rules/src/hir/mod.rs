@@ -91,7 +91,8 @@ pub(crate) struct Step<R: LinkRelation> {
     pub side: LinkSide,
 }
 
-/// One step, taken while a link matches, or at most once for `?`.
+/// One step, taken while a link matches, at most once for `?`, and at
+/// least once for `+`.
 ///
 /// `[NN].L:quantity*`
 #[derive(Debug)]
@@ -111,6 +112,8 @@ pub(crate) enum Quantifier {
     Optional,
     /// `*`, any number of times.
     Star,
+    /// `+`, once, then any number of times.
+    Plus,
 }
 
 /// `@origin`, the caller's word, where each of a concept's trips starts.

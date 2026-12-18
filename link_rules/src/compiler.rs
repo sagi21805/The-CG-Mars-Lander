@@ -106,6 +106,7 @@ impl<R: LinkRelation> Program<R> {
     ///
     /// `[X].L:a? -> L1: step_or [X].L, L2 ; save a ; L2:`
     /// `[X].L:a* -> L1: step_or [X].L, L2 ; save a ; jmp L1 ; L2:`
+    /// `[X].L:a+ -> step [X].L ; save a ; ` then the `*` layout
     fn repeat<S: Compile<R>>(
         &mut self,
         Repeat {
@@ -114,18 +115,47 @@ impl<R: LinkRelation> Program<R> {
             quantifier,
         }: &Repeat<R, S>,
     ) {
+        match quantifier {
+            Quantifier::Optional => {
+                let step_or = self.step_or(step, save.as_ref());
+                self.patch(step_or);
+            }
+            Quantifier::Star => self.star(step, save.as_ref()),
+            Quantifier::Plus => {
+                self.once(step, save.as_ref());
+                self.star(step, save.as_ref());
+            }
+        }
+    }
+
+    /// The step, which ends the walk when no link matches, then the save.
+    fn once<S: Compile<R>>(&mut self, step: &Step<R>, save: Option<&S>) {
+        self.push(Instruction::Step(step.clone()));
+        if let Some(name) = save {
+            self._compile(name);
+        }
+    }
+
+    /// The step, taken again while a link matches, then the save.
+    fn star<S: Compile<R>>(&mut self, step: &Step<R>, save: Option<&S>) {
+        let step_or = self.step_or(step, save);
+        self.push(Instruction::Jmp(step_or));
+        self.patch(step_or);
+    }
+
+    /// A `StepOr` and the save after it, which the caller patches to
+    /// continue past them.
+    fn step_or<S: Compile<R>>(
+        &mut self,
+        step: &Step<R>,
+        save: Option<&S>,
+    ) -> InstructionId {
         let step_or =
             self.push(Instruction::StepOr(step.clone(), self.end()));
         if let Some(name) = save {
             self._compile(name);
         }
-        match quantifier {
-            Quantifier::Optional => {}
-            Quantifier::Star => {
-                self.push(Instruction::Jmp(step_or));
-            }
-        }
-        self.patch(step_or);
+        step_or
     }
 }
 

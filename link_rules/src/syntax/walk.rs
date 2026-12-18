@@ -112,7 +112,7 @@ impl<'s, R: LinkRelation> Parse<'s> for Step<R> {
     }
 }
 
-/// `"?" | "*"`
+/// `"?" | "*" | "+"`
 impl<'s> Parse<'s> for Quantifier {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         if input.eat::<Token![?]>() {
@@ -121,7 +121,10 @@ impl<'s> Parse<'s> for Quantifier {
         if input.eat::<Token![*]>() {
             return Ok(Self::Star);
         }
-        Err(input.error(ErrorKind::Expected("`?` or `*`")))
+        if input.eat::<Token![+]>() {
+            return Ok(Self::Plus);
+        }
+        Err(input.error(ErrorKind::Expected("`?`, `*` or `+`")))
     }
 }
 

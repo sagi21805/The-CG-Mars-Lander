@@ -50,6 +50,7 @@ tokens! {
     At = "@";
     Question = "?";
     Star = "*";
+    Plus = "+";
     OpenParen = "(";
     CloseParen = ")";
     OpenBracket = "[";
@@ -101,6 +102,9 @@ macro_rules! Token {
     };
     (*) => {
         $crate::syntax::token::Star
+    };
+    (+) => {
+        $crate::syntax::token::Plus
     };
     (concept) => {
         $crate::syntax::token::Concept
