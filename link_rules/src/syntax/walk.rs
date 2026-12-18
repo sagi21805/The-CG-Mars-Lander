@@ -54,9 +54,6 @@ impl<'s> Parse<'s> for AnchorOrigin {
 /// starting link.
 impl<'s> Parse<'s> for ConceptOrigin {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        if input.peek::<Token![^]>() {
-            return Err(input.error(ErrorKind::AnchorInConcept));
-        }
         input.parse::<Token![@]>()?;
         let name: Ident = input.parse()?;
         (name.text == "origin").then_some(Self).ok_or_else(|| {

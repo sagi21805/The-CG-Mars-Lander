@@ -104,7 +104,4 @@ pub(crate) enum ErrorKind {
     /// A concept starts a trip from a name other than `origin`.
     #[error("a concept's trips start at `@origin`, not `@{0}`")]
     ConceptOrigin(String),
-    /// A concept starts a trip from `^`, which only rules have.
-    #[error("a concept has no starting link, so it can't use `^`")]
-    AnchorInConcept,
 }

@@ -67,13 +67,6 @@ impl<'s> ParseStream<'s> {
     /// Whether no token is left.
     pub(crate) fn is_empty(&self) -> bool { self.rest().is_empty() }
 
-    /// Whether a `T` comes next, without reading it. Code that goes on to
-    /// read the `T` calls `read` or `eat` instead, so it is lexed once.
-    pub(crate) fn peek<T: Token<'s>>(&self) -> bool {
-        let mut ahead = *self;
-        ahead.eat::<T>()
-    }
-
     /// Reads a `T` if one comes next.
     pub(crate) fn read<T: Token<'s>>(&mut self) -> Option<T> {
         let (token, length) = T::lex(self.rest(), self.offset)?;
