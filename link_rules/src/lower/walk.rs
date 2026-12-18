@@ -2,7 +2,7 @@
 
 use link_grammar::LinkRelation;
 
-use super::scope::PathScope;
+use super::scope::{Scope, spanned};
 use crate::error::SpannedError;
 use crate::hir::{Move, Path, Repeat, Trip, Walk};
 use crate::syntax::Ident;
@@ -36,7 +36,7 @@ impl<S, T: Lower<S>> Lower<S> for [T] {
 
 /// A walk's origins are already in their final type, so it lowers only
 /// its saves.
-impl<'s, S: PathScope<'s>, R: LinkRelation, O: Copy> Lower<S>
+impl<'s, S: Scope<'s>, R: LinkRelation, O: Copy> Lower<S>
     for Walk<R, O, Ident<'s>>
 {
     type Lowered = Walk<R, O, S::Name>;
@@ -49,7 +49,7 @@ impl<'s, S: PathScope<'s>, R: LinkRelation, O: Copy> Lower<S>
     }
 }
 
-impl<'s, S: PathScope<'s>, R: LinkRelation, O: Copy> Lower<S>
+impl<'s, S: Scope<'s>, R: LinkRelation, O: Copy> Lower<S>
     for Trip<R, O, Ident<'s>>
 {
     type Lowered = Trip<R, O, S::Name>;
@@ -66,9 +66,7 @@ impl<'s, S: PathScope<'s>, R: LinkRelation, O: Copy> Lower<S>
 }
 
 /// A path only saves names, so it lowers with any scope that saves.
-impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
-    for Path<R, Ident<'s>>
-{
+impl<'s, S: Scope<'s>, R: LinkRelation> Lower<S> for Path<R, Ident<'s>> {
     type Lowered = Path<R, S::Name>;
 
     fn lower(
@@ -79,9 +77,7 @@ impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
     }
 }
 
-impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
-    for Move<R, Ident<'s>>
-{
+impl<'s, S: Scope<'s>, R: LinkRelation> Lower<S> for Move<R, Ident<'s>> {
     type Lowered = Move<R, S::Name>;
 
     fn lower(
@@ -90,26 +86,29 @@ impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
     ) -> Result<Move<R, S::Name>, SpannedError> {
         Ok(match self {
             Self::Step(step) => Move::Step(step.clone()),
-            Self::Save(name) => Move::Save(scope.save(*name)?),
+            Self::Save(name) => {
+                Move::Save(spanned(*name, scope.save(name.text))?)
+            }
             Self::Repeat(repeat) => Move::Repeat(repeat.lower(scope)?),
         })
     }
 }
 
-/// The save lowers with the scope seen from inside a repetition.
-impl<'s, S: PathScope<'s>, R: LinkRelation> Lower<S>
-    for Repeat<R, Ident<'s>>
-{
+/// The save is inside a repetition, so it doesn't make its name surely
+/// saved.
+impl<'s, S: Scope<'s>, R: LinkRelation> Lower<S> for Repeat<R, Ident<'s>> {
     type Lowered = Repeat<R, S::Name>;
 
     fn lower(
         &self,
         scope: &mut S,
     ) -> Result<Repeat<R, S::Name>, SpannedError> {
-        let mut nested = scope.nested();
         Ok(Repeat {
             step: self.step.clone(),
-            save: self.save.map(|name| nested.save(name)).transpose()?,
+            save: self
+                .save
+                .map(|name| spanned(name, scope.save_nested(name.text)))
+                .transpose()?,
             quantifier: self.quantifier,
         })
     }
