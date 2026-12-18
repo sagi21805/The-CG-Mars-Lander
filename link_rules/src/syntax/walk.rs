@@ -98,16 +98,16 @@ impl<'s, R: LinkRelation> Parse<'s> for Step<R> {
     }
 }
 
-/// `"?" | "*"`, if one comes next.
-impl<'s> Parse<'s> for Option<Quantifier> {
+/// `"?" | "*"`
+impl<'s> Parse<'s> for Quantifier {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
         if input.eat::<Token![?]>() {
-            return Ok(Some(Quantifier::Optional));
+            return Ok(Self::Optional);
         }
         if input.eat::<Token![*]>() {
-            return Ok(Some(Quantifier::Star));
+            return Ok(Self::Star);
         }
-        Ok(None)
+        Err(input.error(ErrorKind::Expected("`?` or `*`")))
     }
 }
 

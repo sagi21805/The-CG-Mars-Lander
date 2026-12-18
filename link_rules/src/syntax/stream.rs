@@ -20,6 +20,25 @@ impl<'s, T: Token<'s>> Parse<'s> for T {
     }
 }
 
+/// A `T` if one starts here, read on a fork of the stream. `None` when
+/// the `T` fails before reading a token, and its error when it fails
+/// after, because the `T` had started.
+///
+/// `?` before `[S].R` -> `Some(Optional)`, `[S].R` -> `None`
+impl<'s, T: Parse<'s>> Parse<'s> for Option<T> {
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
+        let mut fork = *input;
+        match fork.parse() {
+            Ok(value) => {
+                *input = fork;
+                Ok(Some(value))
+            }
+            Err(_) if fork.next_at() == input.next_at() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 /// The unread text of a source. Each token is read when it is asked for.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ParseStream<'s> {
@@ -159,24 +178,10 @@ macro_rules! delimited {
                     &mut ParseStream<'s>,
                 ) -> Result<T, SpannedError>,
             ) -> Result<Self, SpannedError> {
-                Self::parse_optional_with(input, content)?
-                    .ok_or_else(|| input.error($open::MISSING))
-            }
-
-            /// Reads the delimiters around what `content` reads, or
-            /// nothing if the opening one doesn't come next.
-            pub(crate) fn parse_optional_with<'s>(
-                input: &mut ParseStream<'s>,
-                content: impl FnOnce(
-                    &mut ParseStream<'s>,
-                ) -> Result<T, SpannedError>,
-            ) -> Result<Option<Self>, SpannedError> {
-                if !input.eat::<$open>() {
-                    return Ok(None);
-                }
+                input.parse::<$open>()?;
                 let inner = content(input)?;
                 input.parse::<$close>()?;
-                Ok(Some(Self(inner)))
+                Ok(Self(inner))
             }
         }
 
@@ -185,14 +190,6 @@ macro_rules! delimited {
                 input: &mut ParseStream<'s>,
             ) -> Result<Self, SpannedError> {
                 Self::parse_with(input, T::parse)
-            }
-        }
-
-        impl<'s, T: Parse<'s>> Parse<'s> for Option<$name<T>> {
-            fn parse(
-                input: &mut ParseStream<'s>,
-            ) -> Result<Self, SpannedError> {
-                $name::parse_optional_with(input, T::parse)
             }
         }
     )*};

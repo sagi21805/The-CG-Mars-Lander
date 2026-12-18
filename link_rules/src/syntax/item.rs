@@ -54,16 +54,13 @@ pub(crate) struct ItemConcept<'s, R: LinkRelation> {
     pub body: Walk<R, ConceptOrigin, Ident<'s>>,
 }
 
-/// A concept, if `concept` comes next.
-impl<'s, R: LinkRelation> Parse<'s> for Option<ItemConcept<'s, R>> {
+impl<'s, R: LinkRelation> Parse<'s> for ItemConcept<'s, R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        if !input.eat::<Token![concept]>() {
-            return Ok(None);
-        }
+        input.parse::<Token![concept]>()?;
         input.parse::<Token![:]>()?;
         let name = input.parse()?;
         let body = block(input)?;
-        Ok(Some(ItemConcept { name, body }))
+        Ok(Self { name, body })
     }
 }
 
@@ -79,23 +76,20 @@ pub(crate) struct ItemRule<'s, R: LinkRelation> {
     pub relation: ConceptualRelation<Argument<'s>>,
 }
 
-/// A rule, if its name comes next.
-impl<'s, R: LinkRelation> Parse<'s> for Option<ItemRule<'s, R>> {
+impl<'s, R: LinkRelation> Parse<'s> for ItemRule<'s, R> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
-        let Some(name) = input.read() else {
-            return Ok(None);
-        };
+        let name = input.parse()?;
         let Parenthesized(anchor) = input.parse()?;
         let walk = block(input)?;
         input.parse::<Token![=>]>()?;
         let relation = input.parse()?;
         input.parse::<Token![;]>()?;
-        Ok(Some(ItemRule {
+        Ok(Self {
             name,
             anchor,
             walk,
             relation,
-        }))
+        })
     }
 }
 
