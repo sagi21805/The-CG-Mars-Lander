@@ -7,7 +7,7 @@ mod syntax;
 mod tag;
 mod tree;
 
-pub use bracket::Bracket;
+pub use bracket::{Bracket, Score};
 pub use error::{AlignError, ParseError};
 pub use tag::{PhraseTag, PosTag};
 pub use tree::{Phrase, Tree, Word};
