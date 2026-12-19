@@ -29,47 +29,68 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let dictionary = Dictionary::new(English)?;
     let mut sentence = Sentence::new(&dictionary, &text)?;
-    sentence.parse()?;
-
-    let (index, linkage, score) =
-        closest_linkage(&sentence, &text, &gold).ok_or("no linkage")?;
+    let (sentence, index, linkage, score) =
+        sentence.parse_closest(&text, &gold)?.ok_or("no linkage")?;
     println!("linkage {index}, F1 {:.3}", score.f1());
 
-    let mut graph = ConceptualGraph::from_linkage(&sentence, &linkage);
+    let mut graph = ConceptualGraph::from_linkage(sentence, &linkage);
     graph.reduce();
     println!("{graph:#}");
     Ok(())
 }
 
-/// The linkage of `sentence`, whose text is `text`, whose phrases are
-/// closest to `gold`, its position and its score. The linkages come
-/// cheapest first, so on a tie the cheaper one wins, and a tree already
-/// scored isn't scored again.
-fn closest_linkage<'s>(
-    sentence: &'s Sentence,
-    text: &str,
-    gold: &Phrases,
-) -> Option<(usize, Linkage<'s>, Score)> {
-    let mut best: Option<(usize, Linkage, Score)> = None;
-    // The trees already scored. A repeat scores the same as an earlier
-    // linkage, so it can't win the tie.
-    let mut scored = HashSet::new();
-    for (index, linkage) in sentence.linkages().enumerate() {
-        let printed = linkage.constituent_tree();
-        if scored.contains(&printed) {
-            continue;
-        }
-        let Some(phrases) = linkage.phrases(&printed, text) else {
-            continue;
-        };
-        scored.insert(printed);
-        let score = Score::new(gold, &phrases);
-        // Strictly greater, so a tie keeps the earlier linkage.
-        if best.as_ref().is_none_or(|(_, _, best)| score > *best) {
-            best = Some((index, linkage, score));
-        }
+/// Chooses the linkage of a sentence closest to stanza's tree of it.
+#[ext(name = ClosestLinkage)]
+impl Sentence<'_> {
+    /// Parses the sentence, whose text is `text`, and gives back the
+    /// sentence, now borrowed shared, with the linkage whose phrases are
+    /// closest to `gold`, its position and its score. `None` when no
+    /// linkage's tree parses.
+    ///
+    /// A `Linkage` returned from `&mut self` keeps the sentence borrowed
+    /// mutably while it lives, so the shared borrow comes back with it.
+    fn parse_closest(
+        &mut self,
+        text: &str,
+        gold: &Phrases,
+    ) -> link_grammar::Result<Option<(&Self, usize, Linkage<'_>, Score)>>
+    {
+        self.parse()?;
+        let sentence: &Self = self;
+        Ok(sentence.closest_linkage(text, gold).map(
+            |(index, linkage, score)| (sentence, index, linkage, score),
+        ))
     }
-    best
+
+    /// The linkage whose phrases are closest to `gold`, its position and
+    /// its score. The linkages come cheapest first, so on a tie the
+    /// cheaper one wins, and a tree already scored isn't scored again.
+    fn closest_linkage(
+        &self,
+        text: &str,
+        gold: &Phrases,
+    ) -> Option<(usize, Linkage<'_>, Score)> {
+        let mut best: Option<(usize, Linkage, Score)> = None;
+        // The trees already scored. A repeat scores the same as an
+        // earlier linkage, so it can't win the tie.
+        let mut scored = HashSet::new();
+        for (index, linkage) in self.linkages().enumerate() {
+            let printed = linkage.constituent_tree();
+            if scored.contains(&printed) {
+                continue;
+            }
+            let Some(phrases) = linkage.phrases(&printed, text) else {
+                continue;
+            };
+            scored.insert(printed);
+            let score = Score::new(gold, &phrases);
+            // Strictly greater, so a tie keeps the earlier linkage.
+            if best.as_ref().is_none_or(|(_, _, best)| score > *best) {
+                best = Some((index, linkage, score));
+            }
+        }
+        best
+    }
 }
 
 /// The phrases of a linkage, as link grammar's own tree of it gives them.
