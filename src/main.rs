@@ -2,6 +2,7 @@
 //! linkage whose phrase structure is closest to stanza's tree of the same
 //! sentence, and builds that linkage's conceptual graph.
 
+use std::collections::HashSet;
 use std::env;
 use std::error::Error;
 
@@ -42,17 +43,26 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 /// The linkage of `sentence`, whose text is `text`, whose phrases are
 /// closest to `gold`, its position and its score. The linkages come
-/// cheapest first, so on a tie the cheaper one wins.
+/// cheapest first, so on a tie the cheaper one wins, and a tree already
+/// scored isn't scored again.
 fn closest_linkage<'s>(
     sentence: &'s Sentence,
     text: &str,
     gold: &Phrases,
 ) -> Option<(usize, Linkage<'s>, Score)> {
     let mut best: Option<(usize, Linkage, Score)> = None;
+    // The trees already scored. A repeat scores the same as an earlier
+    // linkage, so it can't win the tie.
+    let mut scored = HashSet::new();
     for (index, linkage) in sentence.linkages().enumerate() {
-        let Some(phrases) = linkage.phrases(text) else {
+        let printed = linkage.constituent_tree();
+        if scored.contains(&printed) {
+            continue;
+        }
+        let Some(phrases) = linkage.phrases(&printed, text) else {
             continue;
         };
+        scored.insert(printed);
         let score = Score::new(gold, &phrases);
         // Strictly greater, so a tie keeps the earlier linkage.
         if best.as_ref().is_none_or(|(_, _, best)| score > *best) {
@@ -65,15 +75,15 @@ fn closest_linkage<'s>(
 /// The phrases of a linkage, as link grammar's own tree of it gives them.
 #[ext(name = LinkagePhrases)]
 impl Linkage<'_> {
-    /// The phrases of the linkage's tree, given the sentence's `text`, or
+    /// The phrases of the linkage's tree, `printed` as
+    /// `Linkage::constituent_tree` gives it, in the sentence's `text`, or
     /// `None` when that tree doesn't parse, as when a word holds a
     /// bracket.
     ///
     /// `(S (NP the (ADJP (ADVP privately) managed.v) firm.n) ..)`
     /// -> `S 0..31`, `NP 0..26`, `ADJP 4..21`, `ADVP 4..13`, ..
-    fn phrases(&self, text: &str) -> Option<Phrases> {
-        let printed = self.constituent_tree();
-        let tree = Tree::try_from(printed.as_str()).ok()?;
+    fn phrases(&self, printed: &str, text: &str) -> Option<Phrases> {
+        let tree = Tree::try_from(printed).ok()?;
         Some(tree.phrases(text, &self.word_spans()))
     }
 
