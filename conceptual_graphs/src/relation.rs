@@ -165,28 +165,15 @@ relation_enum! {
     /// [`ConceptId`]s, and rules build it with the concepts themselves.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum ConceptualRelation<C = ConceptId> {
-        /// Sowa's AGNT, as in "the girl eats".
         Agent { actor: C, action: C },
-        /// Sowa's OBJ, as in "eats pie".
         Object { action: C, object: C },
-        /// Sowa's MANR, as in "eats fast".
         Manner { action: C, manner: C },
-        /// Fuchs's `prepositional`, as in "invested in Hungary".
-        Prepositional { head: C, preposition: C, object: C },
-        /// Fuchs's `SVO`, an agent and an object in one tuple, as in "the
-        /// girl eats pie".
+        Locative { verb: C, preposition: C, locative_object: C },
         Svo { subject: C, verb: C, object: C },
-        /// Fuchs's `sub-SVO`, the same for a clause inside the sentence,
-        /// as in "a business that would establish ATMs".
         SubSvo { subject: C, verb: C, object: C },
-        /// Fuchs's `possessive`, as in "Hungary's business".
-        Possessive { possessor: C, possessed: C },
-        /// Fuchs's `purpose`, as in "invested to establish ATMs".
+        Possessive { possessor: C, object: C },
         Purpose { base_verb: C, purpose_verb: C, purpose_object: C },
-        /// Sowa's ATTR, as in "a big dog".
-        Attribute { entity: C, attribute: C },
-        /// Fuchs's `OO`, the object of an object, as in "was the owner of
-        /// Fox".
+        Attribute { attribute_locus: C, attribute: C },
         ObjectOfObject { object: C, object_of_object: C },
     }
     /// Which relation, without its concepts, as a rule names it.
