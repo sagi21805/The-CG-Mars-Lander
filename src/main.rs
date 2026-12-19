@@ -24,14 +24,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let stanza = Tree::try_from(stanza_tree.as_str())?;
-    let gold = stanza.phrases(&stanza.word_spans_in(&text)?);
+    let gold = stanza.phrases(&text, &stanza.word_spans_in(&text)?);
 
     let dictionary = Dictionary::new(English)?;
     let mut sentence = Sentence::new(&dictionary, &text)?;
     sentence.parse()?;
 
     let (index, linkage, score) =
-        closest_linkage(&sentence, &gold).ok_or("no linkage")?;
+        closest_linkage(&sentence, &text, &gold).ok_or("no linkage")?;
     println!("linkage {index}, F1 {:.3}", score.f1());
 
     let mut graph = ConceptualGraph::from_linkage(&sentence, &linkage);
@@ -40,16 +40,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The linkage whose phrases are closest to `gold`, its position and its
-/// score. The linkages come cheapest first, so on a tie the cheaper one
-/// wins.
+/// The linkage of `sentence`, whose text is `text`, whose phrases are
+/// closest to `gold`, its position and its score. The linkages come
+/// cheapest first, so on a tie the cheaper one wins.
 fn closest_linkage<'s>(
     sentence: &'s Sentence,
+    text: &str,
     gold: &Phrases,
 ) -> Option<(usize, Linkage<'s>, Score)> {
     let mut best: Option<(usize, Linkage, Score)> = None;
     for (index, linkage) in sentence.linkages().enumerate() {
-        let Some(phrases) = linkage.phrases() else {
+        let Some(phrases) = linkage.phrases(text) else {
             continue;
         };
         let score = Score::new(gold, &phrases);
@@ -64,15 +65,16 @@ fn closest_linkage<'s>(
 /// The phrases of a linkage, as link grammar's own tree of it gives them.
 #[ext(name = LinkagePhrases)]
 impl Linkage<'_> {
-    /// The phrases of the linkage's tree, or `None` when that tree
-    /// doesn't parse, as when a word holds a bracket.
+    /// The phrases of the linkage's tree, given the sentence's `text`, or
+    /// `None` when that tree doesn't parse, as when a word holds a
+    /// bracket.
     ///
     /// `(S (NP the (ADJP (ADVP privately) managed.v) firm.n) ..)`
-    /// -> `S 0..32`, `NP 0..26`, `ADJP 4..21`, `ADVP 4..13`, ..
-    fn phrases(&self) -> Option<Phrases> {
+    /// -> `S 0..31`, `NP 0..26`, `ADJP 4..21`, `ADVP 4..13`, ..
+    fn phrases(&self, text: &str) -> Option<Phrases> {
         let printed = self.constituent_tree();
         let tree = Tree::try_from(printed.as_str()).ok()?;
-        Some(tree.phrases(&self.word_spans()))
+        Some(tree.phrases(text, &self.word_spans()))
     }
 
     /// The span of each word in the tree. Link grammar's words, such as

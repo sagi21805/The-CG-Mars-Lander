@@ -4,11 +4,13 @@
 //!
 //! Two parsers write words differently, `The` and `the`, `managed` and
 //! `managed.v`, so phrases are compared by the bytes of the sentence they
-//! cover, which both trees share.
+//! cover, which both trees share. Punctuation is left out of every span,
+//! as evalb's `COLLINS.prm` deletes it, so the two trees can put a `.` at
+//! different levels.
 //!
 //! `The privately managed firm grew.`
 //!
-//! - stanza: `S 0..32`, `NP 0..26`, `ADJP 4..21`, `VP 27..31`
+//! - stanza: `S 0..31`, `NP 0..26`, `ADJP 4..21`, `VP 27..31`
 //! - link grammar: the same, and `ADVP 4..13`
 //! - 4 shared, so F1 = 2 * 4 / (4 + 5) = 0.889
 
@@ -57,15 +59,16 @@ pub struct Score {
 }
 
 impl<'s> Tree<'s> {
-    /// The tree's phrases, given the span of each of its words, in
-    /// order. Stanza wraps every tree in `ROOT`, so `ROOT` isn't counted,
-    /// as in evalb.
+    /// The tree's phrases, given the span of each of its words in
+    /// `sentence`, in order. Stanza wraps every tree in `ROOT`, so `ROOT`
+    /// isn't counted, as in evalb.
     ///
     /// # Panics
     ///
     /// If `word_spans` doesn't hold one span per word.
-    pub fn phrases(&self, word_spans: &[Span]) -> Phrases {
+    pub fn phrases(&self, sentence: &str, word_spans: &[Span]) -> Phrases {
         let mut reader = PhraseReader {
+            sentence,
             word_spans: word_spans.iter(),
             phrases: Vec::new(),
         };
@@ -177,6 +180,20 @@ impl PartialOrd for Score {
     }
 }
 
+impl Span {
+    /// Whether the span holds only punctuation, the words evalb's
+    /// `COLLINS.prm` deletes (`DELETE_LABEL , : `` '' .`). Both trees use
+    /// this one test, so they agree on which words are punctuation.
+    fn is_punctuation_in(self, sentence: &str) -> bool {
+        sentence[self.start..self.end].chars().all(|character| {
+            matches!(
+                character,
+                '.' | ',' | ':' | ';' | '!' | '?' | '"' | '`' | '\'' | '-'
+            )
+        })
+    }
+}
+
 /// The bytes of a word, as link grammar's `Word::bytes` gives them.
 impl From<Range<usize>> for Span {
     fn from(bytes: Range<usize>) -> Self {
@@ -189,6 +206,10 @@ impl From<Range<usize>> for Span {
 
 /// Reads a tree's phrases, and gives each word the next span.
 struct PhraseReader<'a> {
+    /// The sentence the spans are in, to tell punctuation by its text.
+    /// Link grammar's words have no part of speech, and it writes a comma
+    /// as `,.v`.
+    sentence: &'a str,
     /// The spans of the words not read yet.
     word_spans: slice::Iter<'a, Span>,
     /// The phrases read so far.
@@ -197,12 +218,13 @@ struct PhraseReader<'a> {
 
 /// A node of a tree, which knows the part of the sentence it covers.
 trait Cover {
-    /// The node's span. A phrase also adds itself to `reader`.
-    fn cover(&self, reader: &mut PhraseReader) -> Span;
+    /// The node's span, or `None` when it covers only punctuation. A
+    /// phrase also adds itself to `reader`.
+    fn cover(&self, reader: &mut PhraseReader) -> Option<Span>;
 }
 
 impl Cover for Tree<'_> {
-    fn cover(&self, reader: &mut PhraseReader) -> Span {
+    fn cover(&self, reader: &mut PhraseReader) -> Option<Span> {
         match self {
             Self::Phrase(phrase) => phrase.cover(reader),
             Self::Word(word) => word.cover(reader),
@@ -211,30 +233,44 @@ impl Cover for Tree<'_> {
 }
 
 impl Cover for Phrase<'_> {
-    /// From its first word's start to its last word's end.
+    /// From its first word's start to its last word's end, leaving out
+    /// punctuation. A phrase of only punctuation isn't counted, as evalb
+    /// drops a bracket left empty.
     ///
-    /// `(ADJP (RB privately) (VBN managed))` -> `4..21`
-    fn cover(&self, reader: &mut PhraseReader) -> Span {
-        // A phrase has at least one child, as the parser guarantees.
-        let mut span = self.children[0].cover(reader);
-        for child in &self.children[1..] {
-            span.end = child.cover(reader).end;
+    /// `(VP (VBD grew) (. .))` in `grew.` -> `0..4`
+    fn cover(&self, reader: &mut PhraseReader) -> Option<Span> {
+        let mut span: Option<Span> = None;
+        // Every child is read, punctuation too, so each word takes its
+        // own span.
+        for child in &self.children {
+            let Some(child) = child.cover(reader) else {
+                continue;
+            };
+            span = Some(match span {
+                None => child,
+                Some(span) => Span {
+                    start: span.start,
+                    end: child.end,
+                },
+            });
         }
+        let span = span?;
         if self.tag != PhraseTag::ROOT {
             reader.phrases.push(PhraseSpan {
                 span,
                 tag: self.tag,
             });
         }
-        span
+        Some(span)
     }
 }
 
 impl Cover for Word<'_> {
-    /// The next of the given spans.
+    /// The next of the given spans, or `None` for punctuation.
     ///
     /// `(RB privately)` -> `4..13`
-    fn cover(&self, reader: &mut PhraseReader) -> Span {
-        *reader.word_spans.next().expect("one span per word")
+    fn cover(&self, reader: &mut PhraseReader) -> Option<Span> {
+        let span = *reader.word_spans.next().expect("one span per word");
+        (!span.is_punctuation_in(reader.sentence)).then_some(span)
     }
 }
