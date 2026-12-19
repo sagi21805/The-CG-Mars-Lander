@@ -20,14 +20,14 @@ concept:noun {
     @origin->[Dmcn!|NIn!].L:quantity?->[NN].L:quantity*
 }
 
-svo([Os|Op]) {
+svo([Os|Op|Ou]) {
     ^.R:o,
     ^.L:v->[PP].L?->[Ss|Sp].L:s
 } => Svo(noun(s), verb(v), noun(o)) ;
 
 sub_svo([Bs]) {
     ^.L:s,
-    ^.R:v->[I].R?->[Os|Op].R:o
+    ^.R:v->[I].R?->[Os|Op|Ou].R:o
 } => SubSvo(noun(s), verb(v), noun(o)) ;
 
 // These give way to svo and sub_svo, so a link one of them crossed gives
@@ -42,7 +42,7 @@ relative_subject([Bs]) unless sub_svo {
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
 
-object([Os|Op]) unless svo, sub_svo {
+object([Os|Op|Ou]) unless svo, sub_svo {
     ^.L:v,
     ^.R:o
 } => Object(verb(v), noun(o)) ;
