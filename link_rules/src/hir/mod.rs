@@ -32,6 +32,8 @@ pub(crate) struct File<R: LinkRelation> {
 pub(crate) struct Rule<R: LinkRelation> {
     /// The patterns a starting link may match.
     pub anchor: Links<R>,
+    /// The rules above that this rule gives way to, in written order.
+    pub unless: Vec<RuleIndex>,
     /// The written walk.
     pub walk: Walk<R, AnchorOrigin, Slot>,
     /// The call whose words make each field's concept.
@@ -192,5 +194,22 @@ impl ConceptIndex {
     }
 
     /// The position in the file's concepts.
+    pub(crate) fn index(self) -> usize { usize::from(self.0) }
+}
+
+/// A rule's position in the file, in declaration order.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RuleIndex(u16);
+
+impl RuleIndex {
+    /// The rule at `index`.
+    pub(crate) fn new(index: usize) -> Self {
+        Self(
+            u16::try_from(index)
+                .expect("a file declares fewer than 65536 rules"),
+        )
+    }
+
+    /// The position in the file's rules.
     pub(crate) fn index(self) -> usize { usize::from(self.0) }
 }

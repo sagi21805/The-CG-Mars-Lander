@@ -7,7 +7,7 @@ use std::mem;
 use link_grammar::Language;
 
 use super::Matcher;
-use super::linkage_graph::WordIndex;
+use super::linkage_graph::{LinkId, WordIndex};
 use crate::compiler::{Instruction, InstructionId};
 use crate::hir::{ConceptCall, ConceptOutput};
 
@@ -18,6 +18,8 @@ pub(super) struct Walk<'m, 'l, L: Language> {
     matcher: &'m Matcher<'l, L>,
     /// The word in each of the rule's slots, once the trips save it.
     saved: Vec<Option<WordIndex>>,
+    /// The links the steps followed, in order.
+    pub(super) crossed: Vec<LinkId>,
     /// The words the concept call that is running has collected.
     words: ConceptWords,
 }
@@ -29,6 +31,7 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         Self {
             matcher,
             saved: vec![None; slots],
+            crossed: Vec::new(),
             words: ConceptWords::default(),
         }
     }
@@ -39,12 +42,18 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
         loop {
             match program.instruction(at.pc) {
                 Instruction::Step(step) => {
-                    at.word = self.matcher.first_reached(at.word, step)?;
-                    at.pc = at.pc.next();
+                    let (link, word) =
+                        self.matcher.first_reached(at.word, step)?;
+                    self.crossed.push(link);
+                    at = Position {
+                        pc: at.pc.next(),
+                        word,
+                    };
                 }
                 Instruction::StepOr(step, otherwise) => {
                     match self.matcher.first_reached(at.word, step) {
-                        Some(word) => {
+                        Some((link, word)) => {
+                            self.crossed.push(link);
                             at = Position {
                                 pc: at.pc.next(),
                                 word,

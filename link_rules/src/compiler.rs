@@ -8,7 +8,7 @@ use link_grammar::{LinkRelation, LinkSide};
 use crate::Program;
 use crate::hir::{
     ConceptCall, ConceptOrigin, ConceptOutput, File, Links, Move, Path,
-    Quantifier, Repeat, Rule, Slot, Step, Walk,
+    Quantifier, Repeat, Rule, RuleIndex, Slot, Step, Walk,
 };
 
 /// What the matcher needs to try one rule.
@@ -16,6 +16,8 @@ use crate::hir::{
 pub(crate) struct RuleEntry<R: LinkRelation> {
     /// The patterns a starting link must match.
     pub anchor: Links<R>,
+    /// The rules this rule gives way to.
+    pub unless: Vec<RuleIndex>,
     /// Each trip, in written order.
     pub trips: Vec<RuleTrip>,
     /// The relation the rule builds once its trips match, with the call
@@ -213,6 +215,7 @@ impl<R: LinkRelation> Compile<R> for Rule<R> {
             .collect();
         program.rules.push(RuleEntry {
             anchor: self.anchor.clone(),
+            unless: self.unless.clone(),
             trips,
             output: self.output,
             slots: self.slots,
