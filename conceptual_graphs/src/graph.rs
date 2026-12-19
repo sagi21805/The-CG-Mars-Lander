@@ -47,30 +47,6 @@ impl<'l, L: Language> ConceptualGraph<'l, L> {
         let relation = found.map(|concept| self.add_concept(concept));
         self.relations.push(relation);
     }
-
-    /// Removes each agent and object pair that an `Svo` or a `SubSvo`
-    /// already states, keeping the order of the rest. A pair goes only
-    /// when the graph has both halves.
-    ///
-    /// `Agent(girl, eats), Object(eats, pie), Svo(girl, eats, pie) ->
-    /// Svo(girl, eats, pie)`
-    pub fn reduce(&mut self) {
-        for pair in self.folded_pairs() {
-            self.relations.retain(|relation| !pair.contains(relation));
-        }
-    }
-
-    /// The agent and object pairs that an `Svo` or a `SubSvo` of the graph
-    /// states, where the graph has both halves.
-    fn folded_pairs(&self) -> Vec<[ConceptualRelation; 2]> {
-        self.relations
-            .iter()
-            .filter_map(ConceptualRelation::agent_and_object)
-            .filter(|pair| {
-                pair.iter().all(|half| self.relations.contains(half))
-            })
-            .collect()
-    }
 }
 
 /// A graph with no concepts or relations.
