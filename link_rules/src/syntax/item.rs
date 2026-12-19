@@ -14,7 +14,7 @@ use super::walk::block;
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
     ConceptCall, ConceptIndex, ConceptOrigin, ConceptOutput, File, Rule,
-    Walk,
+    RuleIndex, Walk,
 };
 
 /// `{ concept | rule }`
@@ -43,6 +43,8 @@ struct Declarations<'s, R: LinkRelation> {
     /// Each concept's index, by name, for the rules below to call. A
     /// `BTreeMap`, so nothing depends on hash order.
     concept_names: BTreeMap<&'s str, ConceptIndex>,
+    /// Each rule's index, by name, for the rules below to give way to.
+    rule_names: BTreeMap<&'s str, RuleIndex>,
     /// Each concept's walk, by index.
     concepts: Vec<Walk<R, ConceptOrigin, ConceptOutput>>,
 }
@@ -53,6 +55,7 @@ impl<'s, R: LinkRelation> Declarations<'s, R> {
         Self {
             declared: BTreeSet::new(),
             concept_names: BTreeMap::new(),
+            rule_names: BTreeMap::new(),
             concepts: Vec::new(),
         }
     }
@@ -73,6 +76,17 @@ impl<'s, R: LinkRelation> Declarations<'s, R> {
     ) -> Result<ConceptIndex, SpannedError> {
         self.concept_names.get(name.text).copied().ok_or_else(|| {
             let kind = ErrorKind::UnknownConcept(name.text.to_owned());
+            SpannedError::new(name.at, kind)
+        })
+    }
+
+    /// The index of `name`, a rule declared above.
+    fn rule_index(
+        &self,
+        name: Ident<'s>,
+    ) -> Result<RuleIndex, SpannedError> {
+        self.rule_names.get(name.text).copied().ok_or_else(|| {
+            let kind = ErrorKind::UnknownRule(name.text.to_owned());
             SpannedError::new(name.at, kind)
         })
     }
@@ -99,8 +113,9 @@ impl<'s, R: LinkRelation> Declarations<'s, R> {
         Ok(())
     }
 
-    /// `name "(" links ")" block "=>" relation ";"`. The relation comes
-    /// after the walk, so it finds the slot of each name it reads.
+    /// `name "(" links ")" [ "unless" name { "," name } ] block "=>"
+    /// relation ";"`. The relation comes after the walk, so it finds the
+    /// slot of each name it reads.
     fn rule(
         &mut self,
         input: &mut ParseStream<'s>,
@@ -110,6 +125,13 @@ impl<'s, R: LinkRelation> Declarations<'s, R> {
         })?;
         self.declare(name)?;
         let Parenthesized(anchor) = input.parse()?;
+        let unless = if input.eat::<Token![unless]>() {
+            input.separated::<Token![,], _>(|input| {
+                self.rule_index(input.parse()?)
+            })?
+        } else {
+            Vec::new()
+        };
         let mut scope = RuleScope::new();
         let walk = block(input, &mut scope)?;
         input.parse::<Token![=>]>()?;
@@ -121,8 +143,13 @@ impl<'s, R: LinkRelation> Declarations<'s, R> {
                 slot: scope.slot(argument.word)?,
             })
         })?;
+        // Added last, so a rule can't give way to itself. Every rule that
+        // parses is kept, so the count is the rule's index in the file.
+        let index = RuleIndex::new(self.rule_names.len());
+        self.rule_names.insert(name.text, index);
         Ok(Rule {
             anchor,
+            unless,
             walk,
             output,
             slots: scope.len(),

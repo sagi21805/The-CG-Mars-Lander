@@ -66,6 +66,7 @@ These are the intended concepts. Update this section when a decision changes. Re
   - **Language.** Every link is written in brackets, `[O]` or `[Ss | Sp]`, so every item starts with a step, and there are no groups. A `Quantifier` is `?`, `*` or `+`.
     - A step holds its whole `Links` list, as `step = links side` says, and follows the first link that matches, its patterns in list order, then the word's links in linkage order. The anchor is a `Links` too.
     - Each `LinkPattern` holds its `Matching`, `AtLeast` for `MVp` or `Exact` for `MVp!`, so a list can mix them (`hir::link_pattern`).
+    - **Precedence.** `subject([Ss | Sp]) unless svo` gives way to `svo`, a rule declared above. It skips only the links an `svo` match crossed, by its anchor or its trips' steps, not its concepts'. Its other links still give relations.
   - **HIR.** Its types follow the grammar, so a walk is trips, a trip is an origin and a path, and only a path holds moves, each a `Step`, a save or a `Repeat`, and a `Repeat` holds one step and its save. Each guarantee has its own type rather than a function that builds a `Path`.
     - Origins are parsed into their final type, an `AnchorOrigin` for `^.L` and `^.R` and a `ConceptOrigin` for `@origin`, so a rule's walk can't start at a saved name and a concept's walk can't be mistaken for a rule's.
   - **Names.** Each save is resolved as it is read, by the `Scope` of its rule or concept (`syntax::scope`).

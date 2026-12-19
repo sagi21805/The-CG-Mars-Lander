@@ -69,6 +69,9 @@ pub(crate) enum ErrorKind {
     /// No concept above has this name.
     #[error("no concept named `{0}` is declared above")]
     UnknownConcept(String),
+    /// No rule above has this name.
+    #[error("no rule named `{0}` is declared above")]
+    UnknownRule(String),
     /// `ConceptualRelation` has no such variant.
     #[error("no relation is named `{0}`")]
     UnknownRelation(String),

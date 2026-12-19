@@ -1,10 +1,11 @@
 (* The rule language. Whitespace may appear between any two tokens, and
    `//` starts a comment that runs to the end of the line. A link is one
-   token. `concept` is reserved. *)
+   token. `concept` and `unless` are reserved. *)
 
 file       = { concept | rule } ;
 concept    = "concept" ":" name block ;
-rule       = name "(" links ")" block "=>" relation ";" ;
+rule       = name "(" links ")" [ "unless" names ] block "=>" relation ";" ;
+names      = name { "," name } ;            (* rules declared above *)
 block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
 
 trip       = origin [ ":" name ] { "->" item } ;
@@ -60,10 +61,16 @@ digit         = "0" | ... | "9" ;
      `+`, whose first pass always runs.
    - A concept that doesn't match means the starting link gives no
      relation.
+   - `unless` names rules declared above. A rule doesn't start from a
+     link that one of them crosses when it matches, by its starting link
+     or a step of its trips, but not a step of its concepts. A rule
+     that one of them doesn't cross still gives its relation, so
+     `subject([Ss | Sp]) unless svo` skips only the `S` link of an `Svo`.
    - Errors. An unknown link, concept or relation. A concept named before
      its declaration. Two declarations with one name. A wrong argument
-     count. A rule that uses `@`. A name the relation reads that the walk
-     never saves. A rule's name saved twice. A name other than a concept's
-     `words` and `quantity` saved inside a repetition. A concept that may
+     count. A rule that uses `@`. A rule after `unless` that isn't
+     declared above. A name the relation reads that the walk never saves.
+     A rule's name saved twice. A name other than a concept's `words` and
+     `quantity` saved inside a repetition. A concept that may
      not save `words`, saves to anything but `words` and `quantity`, uses
      `^`, or starts a trip at anything but `@origin`. *)
