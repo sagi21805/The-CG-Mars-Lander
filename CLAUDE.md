@@ -19,7 +19,7 @@ Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `li
 
 | Path | What it is |
 |---|---|
-| `conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Sentence` and `Word`. It only builds and holds graphs, and knows no rules. |
+| `conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Word`. It only builds and holds graphs, and knows no rules. |
 | `link_rules/` | The rule language (`rules/grammar.ebnf`), its parser, compiler and matcher (`Program`), and each language's rules file (`rules/english.rules`). `LanguageRules` and `FromLinkage` build graphs with them. |
 | `penn_treebank/` | Penn Treebank constituency trees (`Tree`), read from the one-line strings stanza and link grammar print, each phrase as the part of the sentence it covers (`Span`, `PhraseSpan`, `Phrases`), and the PARSEVAL score of one tree's phrases against another's (`Score`). |
 | `src/main.rs` | The `the-cg-mars-lander` binary. It takes a sentence and stanza's tree of it as arguments, picks the linkage whose tree is closest to stanza's, applies the rules and builds the graph. |

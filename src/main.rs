@@ -29,11 +29,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let dictionary = Dictionary::new(English)?;
     let mut sentence = Sentence::new(&dictionary, &text)?;
-    let (sentence, index, linkage, score) =
+    let (index, linkage, score) =
         sentence.parse_closest(&text, &gold)?.ok_or("no linkage")?;
     println!("linkage {index}, F1 {:.3}", score.f1());
 
-    let mut graph = ConceptualGraph::from_linkage(sentence, &linkage);
+    let mut graph = ConceptualGraph::from_linkage(&linkage);
     graph.reduce();
     println!("{graph:#}");
     Ok(())
@@ -42,24 +42,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// Chooses the linkage of a sentence closest to stanza's tree of it.
 #[ext(name = ClosestLinkage)]
 impl Sentence<'_> {
-    /// Parses the sentence, whose text is `text`, and gives back the
-    /// sentence, now borrowed shared, with the linkage whose phrases are
-    /// closest to `gold`, its position and its score. `None` when no
-    /// linkage's tree parses.
-    ///
-    /// A `Linkage` returned from `&mut self` keeps the sentence borrowed
-    /// mutably while it lives, so the shared borrow comes back with it.
+    /// Parses the sentence, whose text is `text`, and gives the linkage
+    /// whose phrases are closest to `gold`, its position and its score.
+    /// `None` when no linkage's tree parses.
     fn parse_closest(
         &mut self,
         text: &str,
         gold: &Phrases,
-    ) -> link_grammar::Result<Option<(&Self, usize, Linkage<'_>, Score)>>
-    {
+    ) -> link_grammar::Result<Option<(usize, Linkage<'_>, Score)>> {
         self.parse()?;
-        let sentence: &Self = self;
-        Ok(sentence.closest_linkage(text, gold).map(
-            |(index, linkage, score)| (sentence, index, linkage, score),
-        ))
+        Ok(self.closest_linkage(text, gold))
     }
 
     /// The linkage whose phrases are closest to `gold`, its position and
