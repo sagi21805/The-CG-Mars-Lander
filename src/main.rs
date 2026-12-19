@@ -67,7 +67,9 @@ impl Sentence<'_> {
         // earlier linkage, so it can't win the tie.
         let mut scored = HashSet::new();
         for (index, linkage) in self.linkages().enumerate() {
-            let printed = linkage.constituent_tree();
+            let Some(printed) = linkage.constituent_tree() else {
+                continue;
+            };
             if scored.contains(&printed) {
                 continue;
             }
