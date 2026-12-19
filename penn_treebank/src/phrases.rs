@@ -129,15 +129,22 @@ impl Word<'_> {
 }
 
 impl Score {
-    /// Counts the test phrases that are also in gold, each gold phrase
-    /// used once.
+    /// Counts the phrases in both trees, each phrase used once. Both lists
+    /// are sorted, so one pass over each finds them, as the merge step of
+    /// merge sort does.
     pub fn new(gold: &Phrases, test: &Phrases) -> Self {
-        let mut unused = gold.0.clone();
-        let mut shared = 0;
-        for phrase in &test.0 {
-            if let Ok(at) = unused.binary_search(phrase) {
-                unused.remove(at);
-                shared += 1;
+        let (mut in_gold, mut in_test, mut shared) = (0, 0, 0);
+        while let (Some(gold_phrase), Some(test_phrase)) =
+            (gold.0.get(in_gold), test.0.get(in_test))
+        {
+            match gold_phrase.cmp(test_phrase) {
+                Ordering::Less => in_gold += 1,
+                Ordering::Greater => in_test += 1,
+                Ordering::Equal => {
+                    shared += 1;
+                    in_gold += 1;
+                    in_test += 1;
+                }
             }
         }
         Self {
