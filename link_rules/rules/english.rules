@@ -20,17 +20,29 @@ concept:noun {
     @origin->[Dmcn!|NIn!].L:quantity?->[NN].L:quantity*
 }
 
-subject([Ss|Sp]) {
+svo([Os|Op]) {
+    ^.R:o,
+    ^.L:v->[PP].L?->[Ss|Sp].L:s
+} => Svo(noun(s), verb(v), noun(o)) ;
+
+sub_svo([Bs]) {
+    ^.L:s,
+    ^.R:v->[I].R?->[Os|Op].R:o
+} => SubSvo(noun(s), verb(v), noun(o)) ;
+
+// These give way to svo and sub_svo, so a link one of them crossed gives
+// no Agent or Object of its own.
+subject([Ss|Sp]) unless svo {
     ^.L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
 
-relative_subject([Bs]) {
+relative_subject([Bs]) unless sub_svo {
     ^.L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
 
-object([Os|Op]) {
+object([Os|Op]) unless svo, sub_svo {
     ^.L:v,
     ^.R:o
 } => Object(verb(v), noun(o)) ;
@@ -50,11 +62,6 @@ preposition([MVp]) {
     ^.R:p->[Js|Jp|Ju].R:o
 } => Locative(verb(v), single(p), noun(o)) ;
 
-svo([Os|Op]) {
-    ^.R:o,
-    ^.L:v->[PP].L?->[Ss|Sp].L:s
-} => Svo(noun(s), verb(v), noun(o)) ;
-
 // Need to talk about this rule with Gil, slide 88
 //   infinitive_svo([Ss|Sp]) {
 //       ^.L:subj,
@@ -65,11 +72,6 @@ svo([Os|Op]) {
 //       ^.L:subj,
 //       ^.R:v->[Pg].R:obj
 //   } => Svo(noun(subj), verb(v), verb(obj)) ;
-
-sub_svo([Bs]) {
-    ^.L:s,
-    ^.R:v->[I].R?->[Os|Op].R:o
-} => SubSvo(noun(s), verb(v), noun(o)) ;
 
 possessive([YS|YP]) {
     ^.L:p,
