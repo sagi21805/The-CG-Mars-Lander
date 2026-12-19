@@ -19,9 +19,10 @@ Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `li
 
 | Path | What it is |
 |---|---|
-| `conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Sentence` and `Word`. It only builds and holds graphs, and knows no rules. |
+| `conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Word`. It only builds and holds graphs, and knows no rules. |
 | `link_rules/` | The rule language (`rules/grammar.ebnf`), its parser, compiler and matcher (`Program`), and each language's rules file (`rules/english.rules`). `LanguageRules` and `FromLinkage` build graphs with them. |
-| `src/main.rs` | The `the-cg-mars-lander` binary. It parses each line of `hp.txt`, applies the rules and builds the graph. |
+| `penn_treebank/` | Penn Treebank constituency trees (`Tree`), read from the one-line strings stanza and link grammar print, each phrase as the part of the sentence it covers (`Span`, `PhraseSpan`, `Phrases`), and the PARSEVAL score of one tree's phrases against another's (`Score`). |
+| `src/main.rs` | The `the-cg-mars-lander` binary. It takes a sentence and stanza's tree of it as arguments, picks the linkage whose tree is closest to stanza's, applies the rules and builds the graph. |
 | `link-grammar-rust-bindings/` | Git submodule (`sagi21805/link-grammar-rust-bindings`). Rust bindings: `link-grammar-sys` (raw FFI) and `link-grammar` (safe API). It has its own nested submodule, upstream C `link-grammar` 5.13.2. |
 | `sources/link-grammar.pdf` | Sleator & Temperley, *Parsing English with a Link Grammar* (1991). The original link grammar paper. |
 | `sources/conceptual-graphs.pdf` | Sowa, *Conceptual Graphs* (Handbook of Knowledge Representation, ch. 5). The CG notation and its logic (CGIF, Common Logic mapping). |
@@ -32,7 +33,7 @@ Read the PDFs (`pdftotext` works) before designing the CG encoding or the databa
 ## Language and tooling
 
 - Rust, edition 2024, on a dated nightly pinned in `rust-toolchain.toml`, for pattern types (`link_rules`'s `valid_range!`). The submodule keeps its own stable toolchain. Follow the `rust-style` skill for all Rust code.
-- The root `Cargo.toml` is the `the-cg-mars-lander` package and the workspace, with members `conceptual_graphs` and `link_rules`. Shared dependencies, including the path to `link-grammar` (`link-grammar-rust-bindings/link-grammar`), are in `[workspace.dependencies]`. The workspace excludes the submodule, which has its own workspace.
+- The root `Cargo.toml` is the `the-cg-mars-lander` package and the workspace, with members `conceptual_graphs`, `link_rules` and `penn_treebank`. Shared dependencies, including the path to `link-grammar` (`link-grammar-rust-bindings/link-grammar`), are in `[workspace.dependencies]`. The workspace excludes the submodule, which has its own workspace.
 
 ## Setup and commands
 
@@ -40,7 +41,7 @@ Read the PDFs (`pdftotext` works) before designing the CG encoding or the databa
 git submodule update --init --recursive   # required after a plain clone; there are nested submodules
 ```
 
-From the root, `cargo run` parses the sentence in `src/main.rs` and prints its graph.
+From the root, `uv run main.py` parses the sentence in `main.py` with stanza, then runs the binary with the sentence and stanza's tree as its two arguments. The binary prints the chosen linkage and its F1, and builds its graph.
 
 Commands, run from `link-grammar-rust-bindings/`:
 
@@ -79,6 +80,8 @@ These are the intended concepts. Update this section when a decision changes. Re
   - **VM.** `vm` runs the program over each linkage. It follows the first matching link and never goes back. Each trip runs from a word: a rule's from the starting link's sides, a concept's from the word its call gives.
     - A rule's save compiles to a `Save`, which keeps the current word in its slot. Once the rule's trips match, the matcher calls each field's concept from its slot's word, in field order, and each call collects its own `ConceptWords`.
   - **Removed on purpose.** These were built and then taken out. Don't bring them back unless asked: `Choice` (a rule alternates by being written once per alternative), fragments, the `on` keyword and rule branches, groups, `{n,m}` quantifiers, `Split` and backtracking, the VM's cycle guard, copying the captures at each step, a typestate `Scope` with `NestedScope` and `PathScope`, a typestate `LinkPattern`, the `Lower` and `Rename` traits, the `single` concept, and the parallel example.
+- **Choosing a linkage.** Stanza's constituency tree of the sentence counts as the true one. It is given as a string, and the Rust pipeline doesn't run stanza. Each linkage's tree comes from link grammar (`Linkage::constituent_tree`), and the linkage whose phrases have the highest F1 against stanza's wins (PARSEVAL, Black et al. 1991, as evalb scores it, without `ROOT`, part-of-speech tags or punctuation, which no span includes). PARSEVAL calls a phrase and its span a bracket; the code calls it a `PhraseSpan`. A tie goes to the earlier, cheaper linkage, and F1 is compared as exact fractions.
+  - A `Span` is bytes of the sentence, so the two parsers' words need not agree in text or tokens. Stanza's words are found in the sentence in order (`Tree::word_spans_in`), and link grammar's come from `Word::bytes`, through `LinkagePhrases` in `src/main.rs`.
 - **Conceptual graphs** are bipartite: concept nodes (type, referent) and relation nodes. Use CGIF/Common Logic from Sowa as the reference for semantics. Keep an internal graph type independent from any serialization format.
 - **Concept types** need a type hierarchy (a lattice) so generalization works. Decide the source: WordNet-style hypernyms, a fixed ontology, or derived from the corpus. This choice dominates retrieval quality.
 - **Associative database**: graphs are indexed by the sub-graph/generalization partial order. A query is placed in the hierarchy and its specializations are retrieved. Preserve provenance (source document and sentence) for every stored graph, so answers are traceable.

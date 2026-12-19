@@ -1,8 +1,8 @@
 use std::fmt;
 use std::ops::Index;
 
+use link_grammar::Language;
 use link_grammar::english::English;
-use link_grammar::{Language, Sentence};
 
 use crate::{Concept, ConceptualRelation};
 
@@ -10,7 +10,6 @@ use crate::{Concept, ConceptualRelation};
 /// relation refers to its concepts by [`ConceptId`], so a concept that
 /// takes part in several relations exists once.
 pub struct ConceptualGraph<'l, L: Language = English> {
-    pub sentence: &'l Sentence<'l, L>,
     pub concepts: Vec<Concept<'l, L>>,
     pub relations: Vec<ConceptualRelation>,
 }
@@ -24,15 +23,6 @@ pub type FoundRelation<'l, L = English> =
 pub struct ConceptId(pub u16);
 
 impl<'l, L: Language> ConceptualGraph<'l, L> {
-    /// A graph of `sentence` with no concepts or relations.
-    pub fn new(sentence: &'l Sentence<'l, L>) -> Self {
-        Self {
-            sentence,
-            concepts: Vec::new(),
-            relations: Vec::new(),
-        }
-    }
-
     /// Adds `concept` and returns its id. A concept with the same words
     /// is added once, so the second call returns the first id and keeps
     /// the first concept's context.
@@ -83,6 +73,16 @@ impl<'l, L: Language> ConceptualGraph<'l, L> {
     }
 }
 
+/// A graph with no concepts or relations.
+impl<L: Language> Default for ConceptualGraph<'_, L> {
+    fn default() -> Self {
+        Self {
+            concepts: Vec::new(),
+            relations: Vec::new(),
+        }
+    }
+}
+
 impl<'l, L: Language> Index<ConceptId> for ConceptualGraph<'l, L> {
     type Output = Concept<'l, L>;
 
@@ -92,8 +92,7 @@ impl<'l, L: Language> Index<ConceptId> for ConceptualGraph<'l, L> {
 }
 
 /// A struct of the concepts and the relations, each relation naming its
-/// concepts. `{:#}` puts each field on its own line. The sentence is left
-/// out.
+/// concepts. `{:#}` puts each field on its own line.
 impl<L: Language> fmt::Display for ConceptualGraph<'_, L> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let relations = self

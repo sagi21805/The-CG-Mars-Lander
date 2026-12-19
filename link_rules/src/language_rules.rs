@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use conceptual_graphs::ConceptualGraph;
 use extend::ext;
 use link_grammar::english::{English, Relation};
-use link_grammar::{Language, Linkage, Sentence};
+use link_grammar::{Language, Linkage};
 
 use crate::Program;
 use crate::vm::Matcher;
@@ -20,14 +20,10 @@ pub trait LanguageRules: Language {
 /// Builds a graph with a language's rules.
 #[ext(name = FromLinkage)]
 pub impl<'l, L: LanguageRules> ConceptualGraph<'l, L> {
-    /// The graph the rules of `L` build from `linkage`, a linkage of
-    /// `sentence`. Relations come grouped by rule in file order, then in
-    /// link order.
-    fn from_linkage(
-        sentence: &'l Sentence<'l, L>,
-        linkage: &'l Linkage<'l, L>,
-    ) -> Self {
-        let mut graph = Self::new(sentence);
+    /// The graph the rules of `L` build from `linkage`. Relations come
+    /// grouped by rule in file order, then in link order.
+    fn from_linkage(linkage: &'l Linkage<'l, L>) -> Self {
+        let mut graph = Self::default();
         Matcher::new(L::program(), linkage).add_relations_to(&mut graph);
         graph
     }

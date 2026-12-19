@@ -1,5 +1,6 @@
 **/target
-*.lock
 graphify-out
 # docs
-hp.txt
+__pycache__/
+/*/Cargo.lock
+.venv
