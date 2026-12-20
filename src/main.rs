@@ -24,7 +24,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("usage: the-cg-mars-lander SENTENCE".into());
     };
 
-    let stanza_tree = StanzaServer::start()?.tree(&text)?;
+    let mut server = StanzaServer::start()?;
+    let stanza_tree = server
+        .trees([&text])
+        .next()
+        .expect("one sentence gives one tree")?;
     let stanza = Tree::try_from(stanza_tree.as_str())?;
     let gold = stanza.phrases(&text, &stanza.word_spans_in(&text)?);
 

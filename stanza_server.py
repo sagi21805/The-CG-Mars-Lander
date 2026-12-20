@@ -42,6 +42,27 @@ def tree(doc: stanza.Document) -> dict:
         return err(error)
 
 
+def parse(sentences: list[str]) -> list[dict]:
+    """The tree of each of `sentences`, in order. Stanza parses them in one
+    go, which batches its work."""
+    try:
+        docs = nlp.bulk_process(sentences)
+    except Exception as error:
+        # A sentence that breaks stanza fails the whole batch, so each is
+        # parsed alone, and only that sentence gets the `Err`.
+        traceback.print_exception(error)
+        return [parse_one(sentence) for sentence in sentences]
+    return [tree(doc) for doc in docs]
+
+
+def parse_one(sentence: str) -> dict:
+    """The tree of `sentence` as `Ok`, or why there is none as `Err`."""
+    try:
+        return tree(nlp(sentence))
+    except Exception as error:
+        return err(error)
+
+
 try:
     nlp = stanza.Pipeline(
         "en",
@@ -56,8 +77,7 @@ send({"Ok": None})
 
 for line in sys.stdin:
     try:
-        sentences = json.loads(line)
-        send({"Ok": [tree(nlp(sentence)) for sentence in sentences]})
+        send({"Ok": parse(json.loads(line))})
     except Exception as error:
         # Answer a request that broke too, so the Rust process isn't left
         # waiting and each later answer still follows its request.
