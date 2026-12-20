@@ -6,6 +6,7 @@ mod stanza;
 
 use std::collections::HashSet;
 use std::error::Error;
+use std::time::Instant;
 
 use conceptual_graphs::ConceptualGraph;
 use extend::ext;
@@ -14,55 +15,89 @@ use link_grammar::{Dictionary, Linkage, ParseOptions, Sentence};
 use link_rules::FromLinkage;
 use penn_treebank::{Phrases, Score, Span, Tree};
 
-use crate::stanza::StanzaServer;
+use crate::stanza::{StanzaError, StanzaServer};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let sentences = ["The US government's privately managed Hungarian \
-                      American Enterprise Fund has invested 1 million \
-                      Dollars in Hungary's first business that would \
-                      establish automated teller machines nationwide."];
+    // let sentences = ["The US government's privately managed Hungarian \
+    //                   American Enterprise Fund has invested 1 million \
+    //                   Dollars in Hungary's first business that would \
+    //                   establish automated teller machines nationwide."];
 
+    let sentences = include_str!("../alan_turing_sentences.txt")
+        .lines()
+        .collect::<Vec<&str>>();
+
+    let start = Instant::now();
     let mut server = StanzaServer::start()?;
+    println!("stanza started: {:.2?}", start.elapsed());
+    let start = Instant::now();
     let dictionary = Dictionary::new(English)?;
-    let options = ParseOptions::default();
-    for (text, stanza_tree) in
-        sentences.into_iter().zip(server.trees(sentences))
-    {
-        let stanza_tree = stanza_tree?;
-        let stanza = Tree::try_from(stanza_tree.as_str())?;
-        let gold = stanza
-            .phrases(text, &stanza.word_spans_in(text)?)
-            .expect("word_spans_in gives one span per word");
-
-        let mut sentence = Sentence::new(&dictionary, text)?;
-        let (index, linkage, score) = sentence
-            .parse_closest(&options, text, &gold)?
-            .ok_or("no linkage")?;
+    println!("dictionary loaded: {:.2?}", start.elapsed());
+    let options = ParseOptions::default().linkage_limit(100);
+    let mut trees = server.trees(&sentences);
+    for text in sentences.iter().copied() {
         println!("{text}");
-        println!("linkage {index}, F1 {:.3}", score.f1());
-
-        let graph = ConceptualGraph::from_linkage(&linkage);
-        println!("{graph:#}");
+        // The first sentence of a batch waits for the whole batch, and the
+        // rest find their tree already there.
+        let start = Instant::now();
+        let stanza_tree =
+            trees.next().expect("stanza gives one tree per sentence");
+        println!("stanza tree: {:.2?}", start.elapsed());
+        // An exception in stanza belongs to this sentence. Any other error
+        // is the pipe's, and no later tree would come.
+        let stanza_tree = match stanza_tree {
+            Ok(stanza_tree) => stanza_tree,
+            Err(StanzaError::Python(error)) => {
+                println!("stanza failed: {error}");
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if let Err(error) =
+            print_graph(&dictionary, &options, text, &stanza_tree)
+        {
+            println!("failed: {error}");
+        }
     }
+    Ok(())
+}
+
+/// Parses `text`, picks the linkage closest to `stanza_tree`, stanza's
+/// tree of it, and prints that linkage and its graph.
+fn print_graph(
+    dictionary: &Dictionary,
+    options: &ParseOptions,
+    text: &str,
+    stanza_tree: &str,
+) -> Result<(), Box<dyn Error>> {
+    let start = Instant::now();
+    let stanza = Tree::try_from(stanza_tree)?;
+    let gold = stanza
+        .phrases(text, &stanza.word_spans_in(text)?)
+        .expect("word_spans_in gives one span per word");
+    println!("stanza phrases: {:.2?}", start.elapsed());
+
+    let start = Instant::now();
+    let mut sentence = Sentence::new(dictionary, text)?;
+    let valid = sentence.parse(options)?;
+    println!("link grammar parse: {:.2?}", start.elapsed());
+
+    let start = Instant::now();
+    let closest = sentence.closest_linkage(text, &gold, valid);
+    println!("closest linkage: {:.2?}", start.elapsed());
+    let (index, linkage, score) = closest.ok_or("no linkage")?;
+    println!("linkage {index}, F1 {:.3}", score.f1());
+
+    let start = Instant::now();
+    let graph = ConceptualGraph::from_linkage(&linkage);
+    println!("graph: {:.2?}", start.elapsed());
+    println!("{graph:#}");
     Ok(())
 }
 
 /// Chooses the linkage of a sentence closest to stanza's tree of it.
 #[ext(name = ClosestLinkage)]
 impl Sentence<'_> {
-    /// Parses the sentence, whose text is `text`, with `options`, and
-    /// gives the linkage whose phrases are closest to `gold`, its position
-    /// and its score. `None` when no valid linkage's tree parses.
-    fn parse_closest(
-        &mut self,
-        options: &ParseOptions,
-        text: &str,
-        gold: &Phrases,
-    ) -> link_grammar::Result<Option<(usize, Linkage<'_>, Score)>> {
-        let valid = self.parse(options)?;
-        Ok(self.closest_linkage(text, gold, valid))
-    }
-
     /// The linkage among the first `valid` whose phrases are closest to
     /// `gold`, its position and its score. The linkages come cheapest
     /// first, so on a tie the cheaper one wins, and a tree already scored
