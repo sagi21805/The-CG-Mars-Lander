@@ -46,30 +46,33 @@ fn main() -> Result<(), Box<dyn Error>> {
 impl Sentence<'_> {
     /// Parses the sentence, whose text is `text`, with `options`, and
     /// gives the linkage whose phrases are closest to `gold`, its position
-    /// and its score. `None` when no linkage's tree parses.
+    /// and its score. `None` when no valid linkage's tree parses.
     fn parse_closest(
         &mut self,
         options: &ParseOptions,
         text: &str,
         gold: &Phrases,
     ) -> link_grammar::Result<Option<(usize, Linkage<'_>, Score)>> {
-        self.parse(options)?;
-        Ok(self.closest_linkage(text, gold))
+        let valid = self.parse(options)?;
+        Ok(self.closest_linkage(text, gold, valid))
     }
 
-    /// The linkage whose phrases are closest to `gold`, its position and
-    /// its score. The linkages come cheapest first, so on a tie the
-    /// cheaper one wins, and a tree already scored isn't scored again.
+    /// The linkage among the first `valid` whose phrases are closest to
+    /// `gold`, its position and its score. The linkages come cheapest
+    /// first, so on a tie the cheaper one wins, and a tree already scored
+    /// isn't scored again.
     fn closest_linkage(
         &self,
         text: &str,
         gold: &Phrases,
+        valid: usize,
     ) -> Option<(usize, Linkage<'_>, Score)> {
         let mut best: Option<(usize, Linkage, Score)> = None;
         // The trees already scored. A repeat scores the same as an
         // earlier linkage, so it can't win the tie.
         let mut scored = HashSet::new();
-        for (index, linkage) in self.linkages().enumerate() {
+        // The rest fail post-processing, and their trees can be cut short.
+        for (index, linkage) in self.linkages().take(valid).enumerate() {
             let Some(printed) = linkage.constituent_tree() else {
                 continue;
             };
