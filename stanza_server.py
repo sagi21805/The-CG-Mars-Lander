@@ -4,20 +4,22 @@ it, `{"Ok": ..}` or `{"Err": {"kind": .., "message": ..}}`. The first line
 says whether the pipeline loaded, and each later one answers a request with
 the tree of each of its sentences."""
 
+import io
 import json
 import sys
 import traceback
 from dataclasses import dataclass
 from typing import TextIO
 
+assert isinstance(sys.stdin, io.TextIOWrapper)
+assert isinstance(sys.stdout, io.TextIOWrapper)
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
-# Only messages go to stdout. Anything stanza or torch prints goes to stderr,
-# so a stray line can't be read as a message.
+
 messages = sys.stdout
 sys.stdout = sys.stderr
 
-import stanza  # noqa: E402
+import stanza
 
 
 @dataclass(frozen=True)
@@ -84,17 +86,21 @@ class Parser:
         one go, which batches its work."""
         try:
             docs = self.nlp.bulk_process(sentences)
+            return [self.tree(doc) for doc in docs]
         except Exception as error:
             # A sentence that breaks stanza fails the whole batch, so each is
             # parsed alone, and only that sentence gets the `Err`.
             traceback.print_exception(error)
             return [self.parse_one(sentence) for sentence in sentences]
-        return [self.tree(doc) for doc in docs]
 
     def parse_one(self, sentence: str) -> Result[str]:
         """The tree of `sentence`, or why there is none."""
         try:
-            return self.tree(self.nlp(sentence))
+            # stanza's `process` is untyped, and returns a list for a list. A
+            # string gives a `Document`.
+            doc = self.nlp(sentence)
+            assert isinstance(doc, stanza.Document)
+            return self.tree(doc)
         except Exception as error:
             return Err.from_exception(error)
 
