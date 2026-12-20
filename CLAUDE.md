@@ -22,7 +22,7 @@ Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `li
 | `conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Word`. It only builds and holds graphs, and knows no rules. |
 | `link_rules/` | The rule language (`rules/grammar.ebnf`), its parser, compiler and matcher (`Program`), and each language's rules file (`rules/english.rules`). `LanguageRules` and `FromLinkage` build graphs with them. |
 | `penn_treebank/` | Penn Treebank constituency trees (`Tree`), read from the one-line strings stanza and link grammar print, each phrase as the part of the sentence it covers (`Span`, `PhraseSpan`, `Phrases`), and the PARSEVAL score of one tree's phrases against another's (`Score`). |
-| `src/main.rs` | The `the-cg-mars-lander` binary. It takes a sentence, gets stanza's tree of it from `stanza_server.py` through a pipe (`src/stanza.rs`), picks the linkage whose tree is closest to stanza's, applies the rules and builds the graph. |
+| `src/main.rs` | The `the-cg-mars-lander` binary. For each sentence in its `sentences` array, it gets stanza's tree of it from `stanza_server.py` through a pipe (`src/stanza.rs`), picks the linkage whose tree is closest to stanza's, applies the rules and builds the graph. |
 | `stanza_server.py` | Stanza in a Python child process of the binary. It reads a sentence per line on stdin and writes its tree per line on stdout. |
 | `link-grammar-rust-bindings/` | Git submodule (`sagi21805/link-grammar-rust-bindings`). Rust bindings: `link-grammar-sys` (raw FFI) and `link-grammar` (safe API). It has its own nested submodule, upstream C `link-grammar` 5.13.2. |
 | `sources/link-grammar.pdf` | Sleator & Temperley, *Parsing English with a Link Grammar* (1991). The original link grammar paper. |
@@ -42,10 +42,10 @@ Read the PDFs (`pdftotext` works) before designing the CG encoding or the databa
 git submodule update --init --recursive   # required after a plain clone; there are nested submodules
 ```
 
-From the root, run the binary with the sentence as its argument. It starts `stanza_server.py` with `uv run` for stanza's tree. It prints the chosen linkage and its F1, and builds its graph.
+From the root, run the binary. The sentences it parses are the `sentences` array in `src/main.rs`. It starts `stanza_server.py` with `uv run` for stanza's trees. For each sentence it prints the sentence, the chosen linkage and its F1, and builds its graph.
 
 ```sh
-cargo run --release -- "The US government's privately managed Hungarian American Enterprise Fund has invested 1 million Dollars in Hungary's first business that would establish automated teller machines nationwide."
+cargo run --release
 ```
 
 Commands, run from `link-grammar-rust-bindings/`:

@@ -1,11 +1,10 @@
-//! Parses a sentence with link grammar's default options, picks the
+//! Parses each sentence with link grammar's default options, picks the
 //! linkage whose phrase structure is closest to stanza's tree of the same
 //! sentence, and builds that linkage's conceptual graph.
 
 mod stanza;
 
 use std::collections::HashSet;
-use std::env;
 use std::error::Error;
 
 use conceptual_graphs::ConceptualGraph;
@@ -17,33 +16,34 @@ use penn_treebank::{Phrases, Score, Span, Tree};
 
 use crate::stanza::StanzaServer;
 
-/// Parses the sentence given as the argument, and compares its linkages
-/// with stanza's tree of it.
 fn main() -> Result<(), Box<dyn Error>> {
-    let Some(text) = env::args().nth(1) else {
-        return Err("usage: the-cg-mars-lander SENTENCE".into());
-    };
+    let sentences = ["The US government's privately managed Hungarian \
+                      American Enterprise Fund has invested 1 million \
+                      Dollars in Hungary's first business that would \
+                      establish automated teller machines nationwide."];
 
     let mut server = StanzaServer::start()?;
-    let stanza_tree = server
-        .trees([&text])
-        .next()
-        .expect("one sentence gives one tree")?;
-    let stanza = Tree::try_from(stanza_tree.as_str())?;
-    let gold = stanza
-        .phrases(&text, &stanza.word_spans_in(&text)?)
-        .expect("word_spans_in gives one span per word");
-
     let dictionary = Dictionary::new(English)?;
-    let mut sentence = Sentence::new(&dictionary, &text)?;
     let options = ParseOptions::default();
-    let (index, linkage, score) = sentence
-        .parse_closest(&options, &text, &gold)?
-        .ok_or("no linkage")?;
-    println!("linkage {index}, F1 {:.3}", score.f1());
+    for (text, stanza_tree) in
+        sentences.into_iter().zip(server.trees(sentences))
+    {
+        let stanza_tree = stanza_tree?;
+        let stanza = Tree::try_from(stanza_tree.as_str())?;
+        let gold = stanza
+            .phrases(text, &stanza.word_spans_in(text)?)
+            .expect("word_spans_in gives one span per word");
 
-    let graph = ConceptualGraph::from_linkage(&linkage);
-    println!("{graph:#}");
+        let mut sentence = Sentence::new(&dictionary, text)?;
+        let (index, linkage, score) = sentence
+            .parse_closest(&options, text, &gold)?
+            .ok_or("no linkage")?;
+        println!("{text}");
+        println!("linkage {index}, F1 {:.3}", score.f1());
+
+        let graph = ConceptualGraph::from_linkage(&linkage);
+        println!("{graph:#}");
+    }
     Ok(())
 }
 
