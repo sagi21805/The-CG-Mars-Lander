@@ -2,6 +2,8 @@
 //! linkage whose phrase structure is closest to stanza's tree of the same
 //! sentence, and builds that linkage's conceptual graph.
 
+mod stanza;
+
 use std::collections::HashSet;
 use std::env;
 use std::error::Error;
@@ -9,28 +11,33 @@ use std::error::Error;
 use conceptual_graphs::ConceptualGraph;
 use extend::ext;
 use link_grammar::english::English;
-use link_grammar::{Dictionary, Linkage, Sentence};
+use link_grammar::{Dictionary, Linkage, ParseOptions, Sentence};
 use link_rules::FromLinkage;
 use penn_treebank::{Phrases, Score, Span, Tree};
 
-/// Parses the sentence given as the first argument, and compares its
-/// linkages with stanza's tree of it, given as the second.
+use crate::stanza::StanzaServer;
+
+/// Parses the sentence given as the argument, and compares its linkages
+/// with stanza's tree of it.
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = env::args().skip(1);
-    let (Some(text), Some(stanza_tree)) = (args.next(), args.next())
-    else {
-        return Err(
-            "usage: the-cg-mars-lander SENTENCE STANZA_TREE".into()
-        );
+    let Some(text) = env::args().nth(1) else {
+        return Err("usage: the-cg-mars-lander SENTENCE".into());
     };
 
+    let mut server = StanzaServer::start()?;
+    let stanza_tree = server
+        .trees([&text])
+        .next()
+        .expect("one sentence gives one tree")?;
     let stanza = Tree::try_from(stanza_tree.as_str())?;
     let gold = stanza.phrases(&text, &stanza.word_spans_in(&text)?);
 
     let dictionary = Dictionary::new(English)?;
     let mut sentence = Sentence::new(&dictionary, &text)?;
-    let (index, linkage, score) =
-        sentence.parse_closest(&text, &gold)?.ok_or("no linkage")?;
+    let options = ParseOptions::default();
+    let (index, linkage, score) = sentence
+        .parse_closest(&options, &text, &gold)?
+        .ok_or("no linkage")?;
     println!("linkage {index}, F1 {:.3}", score.f1());
 
     let graph = ConceptualGraph::from_linkage(&linkage);
@@ -41,15 +48,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// Chooses the linkage of a sentence closest to stanza's tree of it.
 #[ext(name = ClosestLinkage)]
 impl Sentence<'_> {
-    /// Parses the sentence, whose text is `text`, and gives the linkage
-    /// whose phrases are closest to `gold`, its position and its score.
-    /// `None` when no linkage's tree parses.
+    /// Parses the sentence, whose text is `text`, with `options`, and
+    /// gives the linkage whose phrases are closest to `gold`, its position
+    /// and its score. `None` when no linkage's tree parses.
     fn parse_closest(
         &mut self,
+        options: &ParseOptions,
         text: &str,
         gold: &Phrases,
     ) -> link_grammar::Result<Option<(usize, Linkage<'_>, Score)>> {
-        self.parse()?;
+        self.parse(options)?;
         Ok(self.closest_linkage(text, gold))
     }
 
