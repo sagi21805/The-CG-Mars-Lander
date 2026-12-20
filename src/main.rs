@@ -2,6 +2,8 @@
 //! linkage whose phrase structure is closest to stanza's tree of the same
 //! sentence, and builds that linkage's conceptual graph.
 
+mod stanza;
+
 use std::collections::HashSet;
 use std::env;
 use std::error::Error;
@@ -13,17 +15,16 @@ use link_grammar::{Dictionary, Linkage, Sentence};
 use link_rules::FromLinkage;
 use penn_treebank::{Phrases, Score, Span, Tree};
 
-/// Parses the sentence given as the first argument, and compares its
-/// linkages with stanza's tree of it, given as the second.
+use crate::stanza::StanzaServer;
+
+/// Parses the sentence given as the argument, and compares its linkages
+/// with stanza's tree of it.
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = env::args().skip(1);
-    let (Some(text), Some(stanza_tree)) = (args.next(), args.next())
-    else {
-        return Err(
-            "usage: the-cg-mars-lander SENTENCE STANZA_TREE".into()
-        );
+    let Some(text) = env::args().nth(1) else {
+        return Err("usage: the-cg-mars-lander SENTENCE".into());
     };
 
+    let stanza_tree = StanzaServer::start()?.tree(&text)?;
     let stanza = Tree::try_from(stanza_tree.as_str())?;
     let gold = stanza.phrases(&text, &stanza.word_spans_in(&text)?);
 
