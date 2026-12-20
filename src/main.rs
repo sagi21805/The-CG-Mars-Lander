@@ -30,7 +30,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .next()
         .expect("one sentence gives one tree")?;
     let stanza = Tree::try_from(stanza_tree.as_str())?;
-    let gold = stanza.phrases(&text, &stanza.word_spans_in(&text)?);
+    let gold = stanza
+        .phrases(&text, &stanza.word_spans_in(&text)?)
+        .expect("word_spans_in gives one span per word");
 
     let dictionary = Dictionary::new(English)?;
     let mut sentence = Sentence::new(&dictionary, &text)?;
@@ -50,30 +52,33 @@ fn main() -> Result<(), Box<dyn Error>> {
 impl Sentence<'_> {
     /// Parses the sentence, whose text is `text`, with `options`, and
     /// gives the linkage whose phrases are closest to `gold`, its position
-    /// and its score. `None` when no linkage's tree parses.
+    /// and its score. `None` when no valid linkage's tree parses.
     fn parse_closest(
         &mut self,
         options: &ParseOptions,
         text: &str,
         gold: &Phrases,
     ) -> link_grammar::Result<Option<(usize, Linkage<'_>, Score)>> {
-        self.parse(options)?;
-        Ok(self.closest_linkage(text, gold))
+        let valid = self.parse(options)?;
+        Ok(self.closest_linkage(text, gold, valid))
     }
 
-    /// The linkage whose phrases are closest to `gold`, its position and
-    /// its score. The linkages come cheapest first, so on a tie the
-    /// cheaper one wins, and a tree already scored isn't scored again.
+    /// The linkage among the first `valid` whose phrases are closest to
+    /// `gold`, its position and its score. The linkages come cheapest
+    /// first, so on a tie the cheaper one wins, and a tree already scored
+    /// isn't scored again.
     fn closest_linkage(
         &self,
         text: &str,
         gold: &Phrases,
+        valid: usize,
     ) -> Option<(usize, Linkage<'_>, Score)> {
         let mut best: Option<(usize, Linkage, Score)> = None;
         // The trees already scored. A repeat scores the same as an
         // earlier linkage, so it can't win the tie.
         let mut scored = HashSet::new();
-        for (index, linkage) in self.linkages().enumerate() {
+        // The rest fail post-processing, and their trees can be cut short.
+        for (index, linkage) in self.linkages().take(valid).enumerate() {
             let Some(printed) = linkage.constituent_tree() else {
                 continue;
             };
@@ -100,13 +105,14 @@ impl Linkage<'_> {
     /// The phrases of the linkage's tree, `printed` as
     /// `Linkage::constituent_tree` gives it, in the sentence's `text`, or
     /// `None` when that tree doesn't parse, as when a word holds a
-    /// bracket.
+    /// bracket, or when it has a different number of words than the
+    /// linkage.
     ///
     /// `(S (NP the (ADJP (ADVP privately) managed.v) firm.n) ..)`
     /// -> `S 0..31`, `NP 0..26`, `ADJP 4..21`, `ADVP 4..13`, ..
     fn phrases(&self, printed: &str, text: &str) -> Option<Phrases> {
         let tree = Tree::try_from(printed).ok()?;
-        Some(tree.phrases(text, &self.word_spans()))
+        tree.phrases(text, &self.word_spans())
     }
 
     /// The span of each word in the tree. Link grammar's words, such as
