@@ -177,6 +177,9 @@ pub enum PhraseTag {
     UCP,
     /// *wh*-adjective phrase
     WHADJP,
+    /// Nominal modifier inside a noun phrase, as stanza prints
+    /// `(NML (VBN stored) (HYPH -) (NN program))`
+    NML,
 }
 
 /// A part of speech by its text. The error gives the text back.
@@ -279,6 +282,7 @@ impl<'a> TryFrom<&'a str> for PhraseTag {
             "RRC" => Ok(Self::RRC),
             "UCP" => Ok(Self::UCP),
             "WHADJP" => Ok(Self::WHADJP),
+            "NML" => Ok(Self::NML),
             _ => Err(tag),
         }
     }
