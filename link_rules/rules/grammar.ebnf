@@ -62,8 +62,9 @@ digit         = "0" | ... | "9" ;
    - A concept that doesn't match means the starting link gives no
      relation.
    - `unless` names rules declared above. A rule doesn't start from a
-     link that one of them crosses when it matches, by its starting link
-     or a step of its trips, but not a step of its concepts. A rule
+     link that one of them crossed in a match that gave its relation, by
+     its starting link or a step of its trips, but not a step of its
+     concepts. A match that one of them skipped crosses nothing. A link
      that one of them doesn't cross still gives its relation, so
      `subject([Ss | Sp]) unless svo` skips only the `S` link of an `Svo`.
    - Errors. An unknown link, concept or relation. A concept named before

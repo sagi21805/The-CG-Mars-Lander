@@ -1,8 +1,8 @@
 //! Runs the program over a linkage. Every step follows the first link
 //! that matches, in priority order, and the walk never goes back, so each
-//! starting link gives at most one relation. A rule doesn't start from a
-//! link that a rule it gives way to crosses, which is found by running
-//! that rule again, so nothing is kept between starting links.
+//! starting link gives at most one relation. Each rule keeps the links its
+//! matches crossed, and a rule doesn't start from a link that a rule it
+//! gives way to kept.
 
 mod linkage_graph;
 mod walk;
@@ -58,23 +58,37 @@ impl<'l, L: Language> Matcher<'l, L> {
     }
 
     /// Adds to `target` the relation of every rule, from every link its
-    /// anchor accepts and no rule it gives way to crosses, grouped by rule
+    /// anchor accepts and no rule it gives way to crossed, grouped by rule
     /// in file order, then in link order.
     pub(crate) fn add_relations_to(
         &self,
         target: &mut ConceptualGraph<'l, L>,
     ) {
+        // The links each rule's matches crossed, by rule index. `unless`
+        // names only rules declared above, and the rules run in file
+        // order, so every lookup reads a rule that has finished.
+        let mut claims: Vec<BTreeSet<LinkId>> =
+            Vec::with_capacity(self.program.rules.len());
         for rule in &self.program.rules {
+            let mut claim = BTreeSet::new();
             for (id, link) in self.starts(rule) {
-                if self.claimed(rule, id) {
+                if rule
+                    .unless
+                    .iter()
+                    .any(|above| claims[above.index()].contains(&id))
+                {
                     continue;
                 }
-                if let Some((relation, _)) =
+                // Only a match that adds its relation claims links, so a
+                // skipped match claims nothing.
+                if let Some((relation, crossed)) =
                     self.relation_from(rule, id, link)
                 {
+                    claim.extend(crossed);
                     target.add_relation(relation);
                 }
             }
+            claims.push(claim);
         }
     }
 
@@ -86,23 +100,6 @@ impl<'l, L: Language> Matcher<'l, L> {
         self.graph
             .links()
             .filter(|(_, link)| rule.anchor.matches(link.label))
-    }
-
-    /// Whether a rule that `rule` gives way to matches from one of its
-    /// starts and crosses `link`. Each call runs those rules again. Their
-    /// own `unless` isn't checked.
-    fn claimed(
-        &self,
-        rule: &RuleEntry<L::Relation>,
-        link: LinkId,
-    ) -> bool {
-        rule.unless.iter().any(|&above| {
-            let above = &self.program.rules[above.index()];
-            self.starts(above).any(|(id, start)| {
-                self.relation_from(above, id, start)
-                    .is_some_and(|(_, crossed)| crossed.contains(&link))
-            })
-        })
     }
 
     /// The relation that `rule` builds when it starts from `link`, whose

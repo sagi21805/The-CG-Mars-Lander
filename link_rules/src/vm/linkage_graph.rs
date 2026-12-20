@@ -92,7 +92,7 @@ impl<'l, L: Language> WordNode<'l, L> {
 }
 
 /// A link's position in the linkage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct LinkId(usize);
 
 valid_range! {

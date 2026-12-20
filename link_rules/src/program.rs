@@ -21,7 +21,10 @@ pub struct Program<R: LinkRelation> {
     /// Where each concept's trips begin, by
     /// [`ConceptIndex`](crate::hir::ConceptIndex).
     pub(crate) concepts: Vec<ConceptEntry>,
-    /// Where each rule begins, in file order.
+    /// Where each rule begins, in file order. The matcher runs them in
+    /// this order, and `unless` reads the links a rule above crossed, so
+    /// a pass that reorders them must keep each rule after the rules it
+    /// gives way to.
     pub(crate) rules: Vec<RuleEntry<R>>,
 }
 
