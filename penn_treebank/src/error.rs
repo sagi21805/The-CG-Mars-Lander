@@ -6,7 +6,7 @@
 #[error("byte {at}: {kind}")]
 pub struct ParseError {
     /// The byte of the string where the fault is.
-    at: usize,
+    pub(crate) at: usize,
     /// What it is.
     kind: ErrorKind,
 }

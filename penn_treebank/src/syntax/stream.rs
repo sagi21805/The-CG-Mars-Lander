@@ -16,8 +16,9 @@ impl<'s, T: Token<'s>> Parse<'s> for T {
 }
 
 /// A `T` if one starts here, read on a fork of the stream. `None` when
-/// the `T` fails before reading a token, and its error when it fails
-/// after, because the `T` had started.
+/// the `T`'s error is at the byte it started from, so it failed before
+/// reading a token, and its error when the error is further on, because
+/// the `T` had started, even when it read on a fork of its own.
 ///
 /// `NP (DT a)` -> `Some(Phrase)`, `DT a` -> `None`
 impl<'s, T: Parse<'s>> Parse<'s> for Option<T> {
@@ -28,7 +29,10 @@ impl<'s, T: Parse<'s>> Parse<'s> for Option<T> {
                 *input = fork;
                 Ok(Some(value))
             }
-            Err(_) if fork.offset() == input.offset() => Ok(None),
+            // A `T` that reads through an `Option` of its own, as `Child`
+            // does, reads on a fork that moves `fork` only on success, so
+            // `fork` alone can't say whether the `T` had started.
+            Err(error) if error.at == input.offset() => Ok(None),
             Err(error) => Err(error),
         }
     }
