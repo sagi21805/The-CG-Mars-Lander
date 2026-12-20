@@ -10,7 +10,7 @@ pub(super) struct LinkageGraph<'l, L: Language> {
     /// Each word and the links on each side of it, by [`WordIndex`].
     words: Vec<WordNode<'l, L>>,
     /// Each link, by [`LinkId`], in linkage order.
-    pub(super) links: Vec<Link<L::Relation>>,
+    links: Vec<Link<L::Relation>>,
 }
 
 impl<'l, L: Language> LinkageGraph<'l, L> {
@@ -39,13 +39,26 @@ impl<'l, L: Language> LinkageGraph<'l, L> {
         &self.links[id]
     }
 
-    /// The links on `side` of `word`, in linkage order.
+    /// Each link and its id, in linkage order.
+    pub(super) fn links(
+        &self,
+    ) -> impl Iterator<Item = (LinkId, &Link<L::Relation>)> {
+        self.links
+            .iter()
+            .enumerate()
+            .map(|(id, link)| (LinkId(id), link))
+    }
+
+    /// The links on `side` of `word` and their ids, in linkage order.
     pub(super) fn links_beside(
         &self,
         word: WordIndex,
         side: LinkSide,
-    ) -> impl Iterator<Item = &Link<L::Relation>> {
-        self.word(word).links(side).iter().map(|&id| self.link(id))
+    ) -> impl Iterator<Item = (LinkId, &Link<L::Relation>)> {
+        self.word(word)
+            .links(side)
+            .iter()
+            .map(|&id| (id, self.link(id)))
     }
 }
 
@@ -79,8 +92,8 @@ impl<'l, L: Language> WordNode<'l, L> {
 }
 
 /// A link's position in the linkage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct LinkId(usize);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct LinkId(usize);
 
 valid_range! {
     /// A word's position in the linkage, as a link names its ends.

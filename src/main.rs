@@ -33,8 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         sentence.parse_closest(&text, &gold)?.ok_or("no linkage")?;
     println!("linkage {index}, F1 {:.3}", score.f1());
 
-    let mut graph = ConceptualGraph::from_linkage(&linkage);
-    graph.reduce();
+    let graph = ConceptualGraph::from_linkage(&linkage);
     println!("{graph:#}");
     Ok(())
 }

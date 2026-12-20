@@ -62,6 +62,7 @@ tokens! {
 tokens! {
     KEYWORDS, starts_with_keyword;
     Concept = "concept";
+    Unless = "unless";
 }
 
 /// The type of a mark or keyword, written as itself, as `syn::Token!` is.
@@ -108,6 +109,9 @@ macro_rules! Token {
     };
     (concept) => {
         $crate::syntax::token::Concept
+    };
+    (unless) => {
+        $crate::syntax::token::Unless
     };
 }
 
