@@ -9,6 +9,9 @@ extend.workspace = true
 link-grammar.workspace = true
 link_rules.workspace = true
 penn_treebank.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 
 [workspace]
 members = ["conceptual_graphs", "link_rules", "penn_treebank"]
@@ -21,4 +24,6 @@ extend = "1"
 link-grammar = { path = "link-grammar-rust-bindings/link-grammar" }
 link_rules = { path = "link_rules" }
 penn_treebank = { path = "penn_treebank" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 thiserror = "2"
