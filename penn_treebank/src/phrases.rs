@@ -61,24 +61,26 @@ pub struct Score {
 impl<'s> Tree<'s> {
     /// The tree's phrases, given the span of each of its words in
     /// `sentence`, in order. Stanza wraps every tree in `ROOT`, so `ROOT`
-    /// isn't counted, as in evalb.
-    ///
-    /// # Panics
-    ///
-    /// If `word_spans` doesn't hold one span per word.
-    pub fn phrases(&self, sentence: &str, word_spans: &[Span]) -> Phrases {
+    /// isn't counted, as in evalb. `None` when `word_spans` doesn't hold
+    /// one span per word, as for link grammar's tree of a linkage that
+    /// failed post-processing.
+    pub fn phrases(
+        &self,
+        sentence: &str,
+        word_spans: &[Span],
+    ) -> Option<Phrases> {
+        // Checked once here, so `cover` can expect a span for each word.
+        if self.words().len() != word_spans.len() {
+            return None;
+        }
         let mut reader = PhraseReader {
             sentence,
             word_spans: word_spans.iter(),
             phrases: Vec::new(),
         };
         self.cover(&mut reader);
-        assert!(
-            reader.word_spans.next().is_none(),
-            "more spans than words"
-        );
         reader.phrases.sort();
-        Phrases(reader.phrases)
+        Some(Phrases(reader.phrases))
     }
 
     /// The span of each word in `sentence`, for a tree whose words are

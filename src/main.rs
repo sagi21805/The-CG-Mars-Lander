@@ -26,7 +26,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let stanza_tree = StanzaServer::start()?.tree(&text)?;
     let stanza = Tree::try_from(stanza_tree.as_str())?;
-    let gold = stanza.phrases(&text, &stanza.word_spans_in(&text)?);
+    let gold = stanza
+        .phrases(&text, &stanza.word_spans_in(&text)?)
+        .expect("word_spans_in gives one span per word");
 
     let dictionary = Dictionary::new(English)?;
     let mut sentence = Sentence::new(&dictionary, &text)?;
@@ -99,13 +101,14 @@ impl Linkage<'_> {
     /// The phrases of the linkage's tree, `printed` as
     /// `Linkage::constituent_tree` gives it, in the sentence's `text`, or
     /// `None` when that tree doesn't parse, as when a word holds a
-    /// bracket.
+    /// bracket, or when it has a different number of words than the
+    /// linkage.
     ///
     /// `(S (NP the (ADJP (ADVP privately) managed.v) firm.n) ..)`
     /// -> `S 0..31`, `NP 0..26`, `ADJP 4..21`, `ADVP 4..13`, ..
     fn phrases(&self, printed: &str, text: &str) -> Option<Phrases> {
         let tree = Tree::try_from(printed).ok()?;
-        Some(tree.phrases(text, &self.word_spans()))
+        tree.phrases(text, &self.word_spans())
     }
 
     /// The span of each word in the tree. Link grammar's words, such as
