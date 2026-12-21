@@ -58,3 +58,8 @@ impl AlignError {
         }
     }
 }
+
+/// A tree whose number of words isn't the number given for it.
+#[derive(Debug, thiserror::Error)]
+#[error("the tree has a different number of words than its sentence")]
+pub struct WordCountError;

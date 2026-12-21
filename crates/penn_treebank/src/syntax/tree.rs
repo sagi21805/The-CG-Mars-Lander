@@ -7,9 +7,9 @@ use crate::tag::PosTag;
 use crate::tree::{Phrase, Tree, Word};
 
 /// `phrase | word`. The tag decides, because no tag is in both sets.
-impl<'s> Parse<'s> for Tree<'s> {
+impl<'s> Parse<'s> for Tree<Word<'s>> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, ParseError> {
-        Ok(match input.parse::<Option<Phrase>>()? {
+        Ok(match input.parse::<Option<Phrase<_>>>()? {
             Some(phrase) => Self::Phrase(phrase),
             None => Self::Word(input.parse()?),
         })
@@ -17,7 +17,7 @@ impl<'s> Parse<'s> for Tree<'s> {
 }
 
 /// `tag child+`
-impl<'s> Parse<'s> for Phrase<'s> {
+impl<'s> Parse<'s> for Phrase<Word<'s>> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, ParseError> {
         let tag = input.parse()?;
         let Child(first) = input.parse()?;
@@ -50,7 +50,7 @@ impl<'s> Parse<'s> for Word<'s> {
 /// `"(" tree ")" | bare`. One constituent of a phrase. Stanza writes
 /// every word in brackets with its tag, and link grammar writes words
 /// bare, as in `(NP the US.l government.n-u)`.
-struct Child<'s>(Tree<'s>);
+struct Child<'s>(Tree<Word<'s>>);
 
 /// At `)` both fail before reading a token, so `Option<Child>` ends the
 /// phrase there.
