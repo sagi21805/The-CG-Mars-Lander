@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     //                   Dollars in Hungary's first business that would \
     //                   establish automated teller machines nationwide."];
 
-    let sentences = include_str!("../data/alan_turing_sentences.txt")
+    let sentences = include_str!("../data/cat.txt")
         .lines()
         .collect::<Vec<&str>>();
 
