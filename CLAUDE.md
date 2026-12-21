@@ -19,9 +19,9 @@ Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `li
 
 | Path | What it is |
 |---|---|
-| `conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Word`. It only builds and holds graphs, and knows no rules. |
-| `link_rules/` | The rule language (`rules/grammar.ebnf`), its parser, compiler and matcher (`Program`), and each language's rules file (`rules/english.rules`). `LanguageRules` and `FromLinkage` build graphs with them. |
-| `penn_treebank/` | Penn Treebank constituency trees (`Tree`), read from the one-line strings stanza and link grammar print, each phrase as the part of the sentence it covers (`Span`, `PhraseSpan`, `Phrases`), and the PARSEVAL score of one tree's phrases against another's (`Score`). |
+| `crates/conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Word`. It only builds and holds graphs, and knows no rules. |
+| `crates/link_rules/` | The rule language (`rules/grammar.ebnf`), its parser, compiler and matcher (`Program`), and each language's rules file (`rules/english.rules`). `LanguageRules` and `FromLinkage` build graphs with them. |
+| `crates/penn_treebank/` | Penn Treebank constituency trees (`Tree`), read from the one-line strings stanza and link grammar print, each phrase as the part of the sentence it covers (`Span`, `PhraseSpan`, `Phrases`), and the PARSEVAL score of one tree's phrases against another's (`Score`). |
 | `src/main.rs` | The `the-cg-mars-lander` binary. For each sentence in its `sentences` array, it gets stanza's tree of it from `stanza_server.py` through a pipe (`src/stanza.rs`), picks the linkage whose tree is closest to stanza's, applies the rules and builds the graph. |
 | `stanza_server.py` | Stanza in a Python child process of the binary. It reads a sentence per line on stdin and writes its tree per line on stdout. |
 | `link-grammar-rust-bindings/` | Git submodule (`sagi21805/link-grammar-rust-bindings`). Rust bindings: `link-grammar-sys` (raw FFI) and `link-grammar` (safe API). It has its own nested submodule, upstream C `link-grammar` 5.13.2. |
@@ -34,7 +34,7 @@ Read the PDFs (`pdftotext` works) before designing the CG encoding or the databa
 ## Language and tooling
 
 - Rust, edition 2024, on a dated nightly pinned in `rust-toolchain.toml`, for pattern types (`link_rules`'s `valid_range!`). The submodule keeps its own stable toolchain. Follow the `rust-style` skill for all Rust code.
-- The root `Cargo.toml` is the `the-cg-mars-lander` package and the workspace, with members `conceptual_graphs`, `link_rules` and `penn_treebank`. Shared dependencies, including the path to `link-grammar` (`link-grammar-rust-bindings/link-grammar`), are in `[workspace.dependencies]`. The workspace excludes the submodule, which has its own workspace.
+- The root `Cargo.toml` is the `the-cg-mars-lander` package and the workspace, whose members are the crates in `crates/`. Shared dependencies, including the path to `link-grammar` (`link-grammar-rust-bindings/link-grammar`), are in `[workspace.dependencies]`. The workspace excludes the submodule, which has its own workspace.
 
 ## Setup and commands
 
