@@ -59,7 +59,7 @@ impl StanzaServer {
     /// stanza's messages and a traceback show.
     pub fn start() -> Result<Self, StanzaError> {
         let mut child = Command::new("uv")
-            .args(["run", "--quiet", "python", "stanza_server.py"])
+            .args(["run", "--quiet", "python", "python/stanza_server.py"])
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

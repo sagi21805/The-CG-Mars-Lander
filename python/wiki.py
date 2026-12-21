@@ -4,7 +4,7 @@ import pysbd
 import requests
 
 TITLE = "Alan Turing"
-OUTPUT = "alan_turing_sentences.txt"
+OUTPUT = "data/alan_turing_sentences.txt"
 USER_AGENT = "WikiSentences/0.1 (you@example.com)"  # Wikimedia requires a descriptive UA
 
 # 1. Download the article as plain text
