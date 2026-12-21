@@ -15,7 +15,7 @@ use link_rules::FromLinkage;
 use rayon::prelude::*;
 
 use crate::gold::GoldSentence;
-use crate::stanza::{StanzaError, StanzaServer};
+use crate::stanza::{BATCH, StanzaError, StanzaServer};
 
 fn main() -> Result<(), Box<dyn Error>> {
     // let sentences = ["The US government's privately managed Hungarian \
@@ -55,21 +55,18 @@ fn gold_sentences<'t>(
     server: &mut StanzaServer,
     sentences: &[&'t str],
 ) -> Result<Vec<GoldSentence<'t>>, StanzaError> {
-    let mut trees = server.trees(sentences);
     let mut golds = Vec::new();
-    for text in sentences.iter().copied() {
-        let tree =
-            trees.next().expect("stanza gives one tree per sentence");
-        let gold = match tree {
-            Ok(tree) => GoldSentence::new(text, &tree),
-            // An exception in stanza belongs to this sentence. Any other
-            // error is the pipe's, and no later tree would come.
-            Err(error @ StanzaError::Python(_)) => Err(error.into()),
-            Err(error) => return Err(error),
-        };
-        match gold {
-            Ok(gold) => golds.push(gold),
-            Err(error) => println!("{text}\nfailed: {error}"),
+    for batch in sentences.chunks(BATCH) {
+        let trees = server.trees(batch)?;
+        for (text, tree) in batch.iter().copied().zip(trees) {
+            let gold = match tree {
+                Ok(tree) => GoldSentence::new(text, &tree),
+                Err(error) => Err(StanzaError::from(error).into()),
+            };
+            match gold {
+                Ok(gold) => golds.push(gold),
+                Err(error) => println!("{text}\nfailed: {error}"),
+            }
         }
     }
     Ok(golds)
