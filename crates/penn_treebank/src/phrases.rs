@@ -46,8 +46,7 @@ pub struct Score {
 }
 
 impl Tree<SentenceWord> {
-    /// The tree's phrases. Stanza wraps every tree in `ROOT`, so `ROOT`
-    /// isn't counted, as in evalb.
+    /// The tree's phrases.
     pub fn phrases(&self) -> Phrases {
         let mut phrases = Vec::new();
         self.cover(&mut phrases);
@@ -133,12 +132,10 @@ impl Cover for Phrase<SentenceWord> {
             .iter()
             .filter_map(|child| child.cover(phrases))
             .reduce(Span::through)?;
-        if self.tag != PhraseTag::ROOT {
-            phrases.push(PhraseSpan {
-                span,
-                tag: self.tag,
-            });
-        }
+        phrases.push(PhraseSpan {
+            span,
+            tag: self.tag,
+        });
         Some(span)
     }
 }

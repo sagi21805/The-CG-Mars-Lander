@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use crate::error::{AlignError, WordCountError};
-use crate::tree::{Tree, Word};
+use crate::tree::{LinkWord, TaggedWord, Tree};
 
 /// A part of the sentence, as its bytes from `start` up to `end`.
 ///
@@ -62,10 +62,10 @@ impl SentenceWord {
     }
 }
 
-impl Tree<Word<'_>> {
-    /// The tree with each word found in `sentence`, for a tree whose words
-    /// are the sentence's own text, as stanza's are. Each word must come
-    /// next in the sentence, after any spaces.
+impl Tree<TaggedWord<'_>> {
+    /// The tree with each word found in `sentence`, because stanza's words
+    /// are the sentence's own text. Each word must come next in the
+    /// sentence, after any spaces.
     ///
     /// `(NP (DT The) (NN firm))` in `The firm` -> `NP` of `0..3` and
     /// `4..8`
@@ -88,10 +88,12 @@ impl Tree<Word<'_>> {
             Ok(SentenceWord::new(sentence, start..end))
         })
     }
+}
 
-    /// The tree with its words replaced by `words`, in order, for a tree
-    /// whose words aren't the sentence's own text, as link grammar's
-    /// aren't. Fails when there isn't one of `words` per word, as for a
+impl Tree<LinkWord<'_>> {
+    /// The tree with its words replaced by `words`, in order, because link
+    /// grammar's words, such as `managed.v`, aren't the sentence's own
+    /// text. Fails when there isn't one of `words` per word, as for a
     /// linkage that failed post-processing.
     pub fn with_words(
         self,
@@ -107,7 +109,7 @@ impl Tree<Word<'_>> {
     }
 }
 
-impl<'s> Word<'s> {
+impl<'s> TaggedWord<'s> {
     /// The word as the sentence writes it. Stanza writes `(` and `)` as
     /// `-LRB-` and `-RRB-`.
     fn source_text(&self) -> &'s str {

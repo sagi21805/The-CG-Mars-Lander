@@ -3,6 +3,7 @@
 
 use crate::error::ErrorKind;
 use crate::tag::PhraseTag;
+use crate::tree::LinkWord;
 
 /// One bracket, label or word.
 pub(crate) trait Token<'s>: Sized {
@@ -57,15 +58,31 @@ impl<'s> Token<'s> for Label<'s> {
     }
 }
 
-/// A phrase's tag. It lexes only a label that is a `PhraseTag`, so a
-/// word's label fails before any token is read.
-impl Token<'_> for PhraseTag {
-    const MISSING: ErrorKind = ErrorKind::Expected("a phrase tag");
+/// `(` and a phrase's tag, such as `(NP`. They are one token, so `(NN`,
+/// which starts a word, fails before any token is read.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PhraseStart(pub PhraseTag);
+
+impl Token<'_> for PhraseStart {
+    const MISSING: ErrorKind = ErrorKind::Expected("a phrase");
 
     fn lex(text: &str, _: usize) -> Option<(Self, usize)> {
-        let label = label(text);
+        let label = label(text.strip_prefix('(')?);
         let tag = PhraseTag::try_from(label).ok()?;
-        Some((tag, label.len()))
+        Some((Self(tag), 1 + label.len()))
+    }
+}
+
+/// `(ROOT`
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RootStart;
+
+impl Token<'_> for RootStart {
+    const MISSING: ErrorKind = ErrorKind::ExpectedMark("(ROOT");
+
+    fn lex(text: &str, _: usize) -> Option<(Self, usize)> {
+        let label = label(text.strip_prefix('(')?);
+        (label == "ROOT").then_some((Self, 1 + label.len()))
     }
 }
 
@@ -84,12 +101,9 @@ impl<'s> Token<'s> for Text<'s> {
     }
 }
 
-/// A word written without brackets or a tag, as link grammar writes
-/// them, such as `US.l`. It ends at a space or a bracket.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Bare<'s>(pub &'s str);
-
-impl<'s> Token<'s> for Bare<'s> {
+/// Link grammar writes a word without brackets or a tag, such as `US.l`.
+/// It ends at a space or a bracket.
+impl<'s> Token<'s> for LinkWord<'s> {
     const MISSING: ErrorKind = ErrorKind::Expected("a word");
 
     fn lex(text: &'s str, _: usize) -> Option<(Self, usize)> {

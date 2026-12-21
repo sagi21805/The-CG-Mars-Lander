@@ -1,6 +1,6 @@
 //! Reading a tree one token at a time, after `syn::parse`.
 
-use super::token::{CloseParen, OpenParen, Token};
+use super::token::{CloseParen, RootStart, Token};
 use crate::error::{ErrorKind, ParseError};
 
 /// A piece of syntax that reads itself from a stream.
@@ -20,7 +20,7 @@ impl<'s, T: Token<'s>> Parse<'s> for T {
 /// reading a token, and its error when the error is further on, because
 /// the `T` had started, even when it read on a fork of its own.
 ///
-/// `NP (DT a)` -> `Some(Phrase)`, `DT a` -> `None`
+/// `(NP (DT a))` -> `Some(Phrase)`, `(DT a)` -> `None`
 impl<'s, T: Parse<'s>> Parse<'s> for Option<T> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, ParseError> {
         let mut fork = *input;
@@ -29,7 +29,7 @@ impl<'s, T: Parse<'s>> Parse<'s> for Option<T> {
                 *input = fork;
                 Ok(Some(value))
             }
-            // A `T` that reads through an `Option` of its own, as `Child`
+            // A `T` that reads through an `Option` of its own, as `Tree`
             // does, reads on a fork that moves `fork` only on success, so
             // `fork` alone can't say whether the `T` had started.
             Err(error) if error.at == input.offset() => Ok(None),
@@ -93,12 +93,24 @@ impl<'s> ParseStream<'s> {
     fn rest(&self) -> &'s str { &self.source[self.offset..] }
 }
 
-/// `(` T `)`
-pub(crate) struct Parenthesized<T>(pub T);
+/// The `T` in `source`, with nothing after it, as `syn::parse_str`.
+pub(crate) fn parse_str<'s, T: Parse<'s>>(
+    source: &'s str,
+) -> Result<T, ParseError> {
+    let mut input = ParseStream::new(source);
+    let value = input.parse()?;
+    if !input.is_empty() {
+        return Err(input.error(ErrorKind::Expected("the end")));
+    }
+    Ok(value)
+}
 
-impl<'s, T: Parse<'s>> Parse<'s> for Parenthesized<T> {
+/// `(ROOT` T `)`
+pub(crate) struct Rooted<T>(pub T);
+
+impl<'s, T: Parse<'s>> Parse<'s> for Rooted<T> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, ParseError> {
-        input.parse::<OpenParen>()?;
+        input.parse::<RootStart>()?;
         let inner = input.parse()?;
         input.parse::<CloseParen>()?;
         Ok(Self(inner))

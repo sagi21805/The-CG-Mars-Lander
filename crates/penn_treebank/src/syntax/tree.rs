@@ -1,37 +1,42 @@
-//! How each node of a tree reads itself.
+//! How each node of a tree reads itself. Both parsers' trees have the same
+//! phrases, and differ only in how they write a word.
 
-use super::stream::{Parenthesized, Parse, ParseStream};
-use super::token::{Bare, Label, Text};
+use super::stream::{Parse, ParseStream};
+use super::token::{CloseParen, Label, OpenParen, PhraseStart, Text};
 use crate::error::{ErrorKind, ParseError};
 use crate::tag::PosTag;
-use crate::tree::{Phrase, Tree, Word};
+use crate::tree::{Phrase, TaggedWord, Tree};
 
 /// `phrase | word`. The tag decides, because no tag is in both sets.
-impl<'s> Parse<'s> for Tree<Word<'s>> {
+impl<'s, W: Parse<'s>> Parse<'s> for Tree<W> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, ParseError> {
-        Ok(match input.parse::<Option<Phrase<_>>>()? {
+        Ok(match input.parse()? {
             Some(phrase) => Self::Phrase(phrase),
             None => Self::Word(input.parse()?),
         })
     }
 }
 
-/// `tag child+`
-impl<'s> Parse<'s> for Phrase<Word<'s>> {
+/// `"(" tag tree+ ")"`
+///
+/// At `)` a tree fails before reading a token, so `Option<Tree>` ends the
+/// phrase there.
+impl<'s, W: Parse<'s>> Parse<'s> for Phrase<W> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, ParseError> {
-        let tag = input.parse()?;
-        let Child(first) = input.parse()?;
-        let mut children = vec![first];
-        while let Some(Child(child)) = input.parse()? {
+        let PhraseStart(tag) = input.parse()?;
+        let mut children = vec![input.parse()?];
+        while let Some(child) = input.parse()? {
             children.push(child);
         }
+        input.parse::<CloseParen>()?;
         Ok(Self { tag, children })
     }
 }
 
-/// `tag text`
-impl<'s> Parse<'s> for Word<'s> {
+/// `"(" tag text ")"`
+impl<'s> Parse<'s> for TaggedWord<'s> {
     fn parse(input: &mut ParseStream<'s>) -> Result<Self, ParseError> {
+        input.parse::<OpenParen>()?;
         let label: Label = input.parse()?;
         let tag = PosTag::try_from(label.text).map_err(|tag| {
             ParseError::new(
@@ -40,26 +45,7 @@ impl<'s> Parse<'s> for Word<'s> {
             )
         })?;
         let Text(text) = input.parse()?;
-        Ok(Self {
-            tag: Some(tag),
-            text,
-        })
-    }
-}
-
-/// `"(" tree ")" | bare`. One constituent of a phrase. Stanza writes
-/// every word in brackets with its tag, and link grammar writes words
-/// bare, as in `(NP the US.l government.n-u)`.
-struct Child<'s>(Tree<Word<'s>>);
-
-/// At `)` both fail before reading a token, so `Option<Child>` ends the
-/// phrase there.
-impl<'s> Parse<'s> for Child<'s> {
-    fn parse(input: &mut ParseStream<'s>) -> Result<Self, ParseError> {
-        if let Some(Parenthesized(tree)) = input.parse()? {
-            return Ok(Self(tree));
-        }
-        let Bare(text) = input.parse()?;
-        Ok(Self(Tree::Word(Word { tag: None, text })))
+        input.parse::<CloseParen>()?;
+        Ok(Self { tag, text })
     }
 }

@@ -12,4 +12,4 @@ pub use error::{AlignError, ParseError, WordCountError};
 pub use phrases::{PhraseSpan, Phrases, Score};
 pub use sentence::{SentenceWord, Span};
 pub use tag::{PhraseTag, PosTag};
-pub use tree::{Phrase, Tree, Word};
+pub use tree::{LinkWord, Phrase, TaggedWord, Tree};

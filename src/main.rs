@@ -13,7 +13,9 @@ use extend::ext;
 use link_grammar::english::English;
 use link_grammar::{Dictionary, Linkage, ParseOptions, Sentence};
 use link_rules::FromLinkage;
-use penn_treebank::{Phrases, Score, SentenceWord, Tree};
+use penn_treebank::{
+    LinkWord, Phrases, Score, SentenceWord, TaggedWord, Tree,
+};
 
 use crate::stanza::{StanzaError, StanzaServer};
 
@@ -71,7 +73,9 @@ fn print_graph(
     stanza_tree: &str,
 ) -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
-    let gold = Tree::try_from(stanza_tree)?.find_in(text)?.phrases();
+    let gold = Tree::<TaggedWord>::try_from(stanza_tree)?
+        .find_in(text)?
+        .phrases();
     println!("stanza phrases: {:.2?}", start.elapsed());
 
     let start = Instant::now();
@@ -153,7 +157,10 @@ impl Linkage<'_> {
             .skip(1)
             .take(between_walls)
             .map(|word| SentenceWord::new(text, word.bytes()));
-        let tree = Tree::try_from(printed).ok()?.with_words(words).ok()?;
+        let tree = Tree::<LinkWord>::try_from(printed)
+            .ok()?
+            .with_words(words)
+            .ok()?;
         Some(tree.phrases())
     }
 }
