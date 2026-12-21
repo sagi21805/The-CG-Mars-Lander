@@ -12,6 +12,7 @@ use conceptual_graphs::ConceptualGraph;
 use link_grammar::Dictionary;
 use link_grammar::english::English;
 use link_rules::FromLinkage;
+use rayon::prelude::*;
 
 use crate::gold::GoldSentence;
 use crate::stanza::{StanzaError, StanzaServer};
@@ -36,8 +37,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let golds = gold_sentences(&mut server, &sentences)?;
     println!("stanza trees: {:.2?}", start.elapsed());
     let start = Instant::now();
-    let reports: Vec<String> =
-        golds.iter().map(|gold| report(gold, &dictionary)).collect();
+    let reports: Vec<String> = golds
+        .par_iter()
+        .map(|gold| report(gold, &dictionary))
+        .collect();
     println!("linkages and graphs: {:.2?}", start.elapsed());
     for report in reports {
         println!("{report}");
