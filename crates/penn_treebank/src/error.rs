@@ -30,7 +30,7 @@ pub(crate) enum ErrorKind {
     /// A bracket is missing.
     #[error("expected `{0}`")]
     ExpectedMark(
-        /// The bracket, `(` or `)`.
+        /// The bracket, `(`, `)` or `(ROOT`.
         &'static str,
     ),
     /// A word's label is no part-of-speech tag.
@@ -58,3 +58,8 @@ impl AlignError {
         }
     }
 }
+
+/// A tree whose number of words isn't the number given for it.
+#[derive(Debug, thiserror::Error)]
+#[error("the tree has a different number of words than its sentence")]
+pub struct WordCountError;

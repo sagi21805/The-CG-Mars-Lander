@@ -149,10 +149,8 @@ pub enum PhraseTag {
     WHPP,
     /// Constituent of unknown or uncertain category
     X,
-    // Not in the paper. Stanza puts `ROOT` around every tree, and the
-    // rest are the later Penn labels.
-    /// The root of every tree
-    ROOT,
+    // Not in the paper. These are the later Penn labels. Stanza's `ROOT`
+    // isn't one, because it is around every tree and names no phrase.
     /// Conjunction phrase
     CONJP,
     /// Fragment
@@ -269,7 +267,6 @@ impl<'a> TryFrom<&'a str> for PhraseTag {
             "WHNP" => Ok(Self::WHNP),
             "WHPP" => Ok(Self::WHPP),
             "X" => Ok(Self::X),
-            "ROOT" => Ok(Self::ROOT),
             "CONJP" => Ok(Self::CONJP),
             "FRAG" => Ok(Self::FRAG),
             "INTJ" => Ok(Self::INTJ),

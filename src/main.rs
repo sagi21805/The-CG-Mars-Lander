@@ -13,7 +13,9 @@ use extend::ext;
 use link_grammar::english::English;
 use link_grammar::{Dictionary, Linkage, ParseOptions, Sentence};
 use link_rules::FromLinkage;
-use penn_treebank::{Phrases, Score, Span, Tree};
+use penn_treebank::{
+    LinkWord, Phrases, Score, SentenceWord, TaggedWord, Tree,
+};
 
 use crate::stanza::{StanzaError, StanzaServer};
 
@@ -71,10 +73,9 @@ fn print_graph(
     stanza_tree: &str,
 ) -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
-    let stanza = Tree::try_from(stanza_tree)?;
-    let gold = stanza
-        .phrases(text, &stanza.word_spans_in(text)?)
-        .expect("word_spans_in gives one span per word");
+    let gold = Tree::<TaggedWord>::try_from(stanza_tree)?
+        .find_in(text)?
+        .phrases();
     println!("stanza phrases: {:.2?}", start.elapsed());
 
     let start = Instant::now();
@@ -146,21 +147,20 @@ impl Linkage<'_> {
     /// `(S (NP the (ADJP (ADVP privately) managed.v) firm.n) ..)`
     /// -> `S 0..31`, `NP 0..26`, `ADJP 4..21`, `ADVP 4..13`, ..
     fn phrases(&self, printed: &str, text: &str) -> Option<Phrases> {
-        let tree = Tree::try_from(printed).ok()?;
-        tree.phrases(text, &self.word_spans())
-    }
-
-    /// The span of each word in the tree. Link grammar's words, such as
-    /// `managed.v`, aren't the sentence's text, but the library knows
-    /// where each came from. The tree leaves out the two walls.
-    fn word_spans(&self) -> Vec<Span> {
         let words = self.words();
-        // `LEFT-WALL` comes first, and `RIGHT-WALL` last.
+        // The tree leaves out `LEFT-WALL`, which comes first, and
+        // `RIGHT-WALL`, which comes last.
         let between_walls = words.len() - 2;
-        words
+        // Link grammar's words, such as `managed.v`, aren't the sentence's
+        // text, but the library knows where each came from.
+        let words = words
             .skip(1)
             .take(between_walls)
-            .map(|word| Span::from(word.bytes()))
-            .collect()
+            .map(|word| SentenceWord::new(text, word.bytes()));
+        let tree = Tree::<LinkWord>::try_from(printed)
+            .ok()?
+            .with_words(words)
+            .ok()?;
+        Some(tree.phrases())
     }
 }

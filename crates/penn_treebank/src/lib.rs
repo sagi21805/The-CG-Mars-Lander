@@ -3,11 +3,13 @@
 
 mod error;
 mod phrases;
+mod sentence;
 mod syntax;
 mod tag;
 mod tree;
 
-pub use error::{AlignError, ParseError};
-pub use phrases::{PhraseSpan, Phrases, Score, Span};
+pub use error::{AlignError, ParseError, WordCountError};
+pub use phrases::{PhraseSpan, Phrases, Score};
+pub use sentence::{SentenceWord, Span};
 pub use tag::{PhraseTag, PosTag};
-pub use tree::{Phrase, Tree, Word};
+pub use tree::{LinkWord, Phrase, TaggedWord, Tree};
