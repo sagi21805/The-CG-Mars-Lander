@@ -1,21 +1,30 @@
-//! Parses each sentence with link grammar's default options, picks the
-//! linkage whose phrase structure is closest to stanza's tree of the same
-//! sentence, and builds that linkage's conceptual graph.
+//! Takes the sentences in batches, in parallel. Each batch gets stanza's
+//! trees in one request. Each sentence of it is then parsed with link
+//! grammar's default options, and the linkage whose phrase structure is
+//! closest to stanza's tree gives the conceptual graph.
 
-mod gold;
+mod error;
+mod linkage;
 mod stanza;
 
+use std::cmp::Reverse;
 use std::error::Error;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use conceptual_graphs::ConceptualGraph;
-use link_grammar::Dictionary;
 use link_grammar::english::English;
+use link_grammar::{Dictionary, ParseOptions, Sentence};
 use link_rules::FromLinkage;
+use penn_treebank::{Score, TaggedWord, Tree};
 use rayon::prelude::*;
 
-use crate::gold::GoldSentence;
+use crate::error::SentenceError;
+use crate::linkage::LinkagePhrases;
 use crate::stanza::{BATCH, StanzaError, StanzaServer};
+
+/// The most linkages a parse keeps, cheapest first.
+const LINKAGE_LIMIT: usize = 100;
 
 fn main() -> Result<(), Box<dyn Error>> {
     // let sentences = ["The US government's privately managed Hungarian \
@@ -28,60 +37,67 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect::<Vec<&str>>();
 
     let start = Instant::now();
-    let mut server = StanzaServer::start()?;
+    let stanza = Mutex::new(StanzaServer::start()?);
     println!("stanza started: {:.2?}", start.elapsed());
     let start = Instant::now();
     let dictionary = Dictionary::new(English)?;
     println!("dictionary loaded: {:.2?}", start.elapsed());
     let start = Instant::now();
-    let golds = gold_sentences(&mut server, &sentences)?;
-    println!("stanza trees: {:.2?}", start.elapsed());
-    let start = Instant::now();
-    let reports: Vec<String> = golds
-        .par_iter()
-        .map(|gold| report(gold, &dictionary))
-        .collect();
-    println!("linkages and graphs: {:.2?}", start.elapsed());
-    for report in reports {
-        println!("{report}");
+    let reports = sentences
+        .par_chunks(BATCH)
+        .map(|batch| {
+            // The lock ends with this statement, so another batch can use
+            // stanza while this one runs link grammar.
+            let trees = stanza
+                .lock()
+                .expect("no thread panics while it talks to stanza")
+                .trees(batch)?;
+            Ok(batch
+                .par_iter()
+                .zip_eq(trees)
+                .map(|(text, tree)| report(text, &tree?, &dictionary))
+                .collect::<Vec<_>>())
+        })
+        .collect::<Result<Vec<_>, StanzaError>>()?;
+    println!("graphs: {:.2?}", start.elapsed());
+    for (text, report) in
+        sentences.iter().zip(reports.into_iter().flatten())
+    {
+        println!("{text}");
+        match report {
+            Ok(report) => println!("{report}"),
+            Err(error) => println!("failed: {error}"),
+        }
     }
     Ok(())
 }
 
-/// Each of `sentences` with stanza's phrases of it, in order. A sentence
-/// that stanza fails on, or whose tree doesn't fit it, is printed and left
-/// out.
-fn gold_sentences<'t>(
-    server: &mut StanzaServer,
-    sentences: &[&'t str],
-) -> Result<Vec<GoldSentence<'t>>, StanzaError> {
-    let mut golds = Vec::new();
-    for batch in sentences.chunks(BATCH) {
-        let trees = server.trees(batch)?;
-        for (text, tree) in batch.iter().copied().zip(trees) {
-            let gold = match tree {
-                Ok(tree) => GoldSentence::new(text, &tree),
-                Err(error) => Err(StanzaError::from(error).into()),
-            };
-            match gold {
-                Ok(gold) => golds.push(gold),
-                Err(error) => println!("{text}\nfailed: {error}"),
-            }
-        }
-    }
-    Ok(golds)
-}
-
-/// The sentence, its best linkage and that linkage's graph, or why it has
-/// none.
-fn report(gold: &GoldSentence, dictionary: &Dictionary) -> String {
-    let text = gold.text;
-    let best = match gold.best_linkage(dictionary) {
-        Ok(best) => best,
-        Err(error) => return format!("{text}\nfailed: {error}"),
-    };
-    let linkage = best.linkage();
+/// The linkage of `text` whose phrases are closest to those of
+/// `stanza_tree`, stanza's printed tree of it, and that linkage's graph.
+fn report(
+    text: &str,
+    stanza_tree: &str,
+    dictionary: &Dictionary,
+) -> Result<String, SentenceError> {
+    let gold = Tree::<TaggedWord>::try_from(stanza_tree)?
+        .find_in(text)?
+        .phrases();
+    // Threads can't share a `ParseOptions`, so each parse has its own.
+    let options = ParseOptions::default().linkage_limit(LINKAGE_LIMIT);
+    let mut sentence = Sentence::new(dictionary, text)?;
+    let valid = sentence.parse(&options)?;
+    let (index, linkage, score) = sentence
+        .linkages()
+        // The rest fail post-processing, and their trees can be cut short.
+        .take(valid)
+        .enumerate()
+        .filter_map(|(index, linkage)| {
+            let score = Score::new(&gold, &linkage.phrases(text)?);
+            Some((index, linkage, score))
+        })
+        // On a tie, the earlier and so cheaper linkage wins.
+        .max_by_key(|(index, _, score)| (*score, Reverse(*index)))
+        .ok_or(SentenceError::NoLinkage)?;
     let graph = ConceptualGraph::from_linkage(&linkage);
-    let (index, f1) = (best.index, best.score.f1());
-    format!("{text}\nlinkage {index}, F1 {f1:.3}\n{graph:#}")
+    Ok(format!("linkage {index}, F1 {:.3}\n{graph:#}", score.f1()))
 }
