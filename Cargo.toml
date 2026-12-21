@@ -5,7 +5,6 @@ edition = "2024"
 
 [dependencies]
 conceptual_graphs.workspace = true
-extend.workspace = true
 link-grammar.workspace = true
 link_rules.workspace = true
 penn_treebank.workspace = true

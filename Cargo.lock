@@ -182,7 +182,6 @@ name = "the-cg-mars-lander"
 version = "0.1.0"
 dependencies = [
  "conceptual_graphs",
- "extend",
  "link-grammar",
  "link_rules",
  "penn_treebank",
