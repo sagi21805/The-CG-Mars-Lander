@@ -1,23 +1,30 @@
-//! Parses each sentence with link grammar's default options, picks the
-//! linkage whose phrase structure is closest to stanza's tree of the same
-//! sentence, and builds that linkage's conceptual graph.
+//! Takes the sentences in batches, in parallel. Each batch gets stanza's
+//! trees in one request. Each sentence of it is then parsed with link
+//! grammar's default options, and the linkage whose phrase structure is
+//! closest to stanza's tree gives the conceptual graph.
 
+mod error;
+mod linkage;
 mod stanza;
 
-use std::collections::HashSet;
+use std::cmp::Reverse;
 use std::error::Error;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use conceptual_graphs::ConceptualGraph;
-use extend::ext;
 use link_grammar::english::English;
-use link_grammar::{Dictionary, Linkage, ParseOptions, Sentence};
+use link_grammar::{Dictionary, ParseOptions, Sentence};
 use link_rules::FromLinkage;
-use penn_treebank::{
-    LinkWord, Phrases, Score, SentenceWord, TaggedWord, Tree,
-};
+use penn_treebank::{Score, TaggedWord, Tree};
+use rayon::prelude::*;
 
-use crate::stanza::{StanzaError, StanzaServer};
+use crate::error::SentenceError;
+use crate::linkage::LinkagePhrases;
+use crate::stanza::{BATCH, StanzaError, StanzaServer};
+
+/// The most linkages a parse keeps, cheapest first.
+const LINKAGE_LIMIT: usize = 100;
 
 fn main() -> Result<(), Box<dyn Error>> {
     // let sentences = ["The US government's privately managed Hungarian \
@@ -30,137 +37,67 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect::<Vec<&str>>();
 
     let start = Instant::now();
-    let mut server = StanzaServer::start()?;
+    let stanza = Mutex::new(StanzaServer::start()?);
     println!("stanza started: {:.2?}", start.elapsed());
     let start = Instant::now();
     let dictionary = Dictionary::new(English)?;
     println!("dictionary loaded: {:.2?}", start.elapsed());
-    let options = ParseOptions::default().linkage_limit(100);
-    let mut trees = server.trees(&sentences);
-    for text in sentences.iter().copied() {
+    let start = Instant::now();
+    let reports = sentences
+        .par_chunks(BATCH)
+        .map(|batch| {
+            // The lock ends with this statement, so another batch can use
+            // stanza while this one runs link grammar.
+            let trees = stanza
+                .lock()
+                .expect("no thread panics while it talks to stanza")
+                .trees(batch)?;
+            Ok(batch
+                .par_iter()
+                .zip_eq(trees)
+                .map(|(text, tree)| report(text, &tree?, &dictionary))
+                .collect::<Vec<_>>())
+        })
+        .collect::<Result<Vec<_>, StanzaError>>()?;
+    println!("graphs: {:.2?}", start.elapsed());
+    for (text, report) in
+        sentences.iter().zip(reports.into_iter().flatten())
+    {
         println!("{text}");
-        // The first sentence of a batch waits for the whole batch, and the
-        // rest find their tree already there.
-        let start = Instant::now();
-        let stanza_tree =
-            trees.next().expect("stanza gives one tree per sentence");
-        println!("stanza tree: {:.2?}", start.elapsed());
-        // An exception in stanza belongs to this sentence. Any other error
-        // is the pipe's, and no later tree would come.
-        let stanza_tree = match stanza_tree {
-            Ok(stanza_tree) => stanza_tree,
-            Err(StanzaError::Python(error)) => {
-                println!("stanza failed: {error}");
-                continue;
-            }
-            Err(error) => return Err(error.into()),
-        };
-        if let Err(error) =
-            print_graph(&dictionary, &options, text, &stanza_tree)
-        {
-            println!("failed: {error}");
+        match report {
+            Ok(report) => println!("{report}"),
+            Err(error) => println!("failed: {error}"),
         }
     }
     Ok(())
 }
 
-/// Parses `text`, picks the linkage closest to `stanza_tree`, stanza's
-/// tree of it, and prints that linkage and its graph.
-fn print_graph(
-    dictionary: &Dictionary,
-    options: &ParseOptions,
+/// The linkage of `text` whose phrases are closest to those of
+/// `stanza_tree`, stanza's printed tree of it, and that linkage's graph.
+fn report(
     text: &str,
     stanza_tree: &str,
-) -> Result<(), Box<dyn Error>> {
-    let start = Instant::now();
+    dictionary: &Dictionary,
+) -> Result<String, SentenceError> {
     let gold = Tree::<TaggedWord>::try_from(stanza_tree)?
         .find_in(text)?
         .phrases();
-    println!("stanza phrases: {:.2?}", start.elapsed());
-
-    let start = Instant::now();
+    // Threads can't share a `ParseOptions`, so each parse has its own.
+    let options = ParseOptions::default().linkage_limit(LINKAGE_LIMIT);
     let mut sentence = Sentence::new(dictionary, text)?;
-    let valid = sentence.parse(options)?;
-    println!("link grammar parse: {:.2?}", start.elapsed());
-
-    let start = Instant::now();
-    let closest = sentence.closest_linkage(text, &gold, valid);
-    println!("closest linkage: {:.2?}", start.elapsed());
-    let (index, linkage, score) = closest.ok_or("no linkage")?;
-    println!("linkage {index}, F1 {:.3}", score.f1());
-
-    let start = Instant::now();
-    let graph = ConceptualGraph::from_linkage(&linkage);
-    println!("graph: {:.2?}", start.elapsed());
-    println!("{graph:#}");
-    Ok(())
-}
-
-/// Chooses the linkage of a sentence closest to stanza's tree of it.
-#[ext(name = ClosestLinkage)]
-impl Sentence<'_> {
-    /// The linkage among the first `valid` whose phrases are closest to
-    /// `gold`, its position and its score. The linkages come cheapest
-    /// first, so on a tie the cheaper one wins, and a tree already scored
-    /// isn't scored again.
-    fn closest_linkage(
-        &self,
-        text: &str,
-        gold: &Phrases,
-        valid: usize,
-    ) -> Option<(usize, Linkage<'_>, Score)> {
-        let mut best: Option<(usize, Linkage, Score)> = None;
-        // The trees already scored. A repeat scores the same as an
-        // earlier linkage, so it can't win the tie.
-        let mut scored = HashSet::new();
+    let valid = sentence.parse(&options)?;
+    let (index, linkage, score) = sentence
+        .linkages()
         // The rest fail post-processing, and their trees can be cut short.
-        for (index, linkage) in self.linkages().take(valid).enumerate() {
-            let Some(printed) = linkage.constituent_tree() else {
-                continue;
-            };
-            if scored.contains(&printed) {
-                continue;
-            }
-            let Some(phrases) = linkage.phrases(&printed, text) else {
-                continue;
-            };
-            scored.insert(printed);
-            let score = Score::new(gold, &phrases);
-            // Strictly greater, so a tie keeps the earlier linkage.
-            if best.as_ref().is_none_or(|(_, _, best)| score > *best) {
-                best = Some((index, linkage, score));
-            }
-        }
-        best
-    }
-}
-
-/// The phrases of a linkage, as link grammar's own tree of it gives them.
-#[ext(name = LinkagePhrases)]
-impl Linkage<'_> {
-    /// The phrases of the linkage's tree, `printed` as
-    /// `Linkage::constituent_tree` gives it, in the sentence's `text`, or
-    /// `None` when that tree doesn't parse, as when a word holds a
-    /// bracket, or when it has a different number of words than the
-    /// linkage.
-    ///
-    /// `(S (NP the (ADJP (ADVP privately) managed.v) firm.n) ..)`
-    /// -> `S 0..31`, `NP 0..26`, `ADJP 4..21`, `ADVP 4..13`, ..
-    fn phrases(&self, printed: &str, text: &str) -> Option<Phrases> {
-        let words = self.words();
-        // The tree leaves out `LEFT-WALL`, which comes first, and
-        // `RIGHT-WALL`, which comes last.
-        let between_walls = words.len() - 2;
-        // Link grammar's words, such as `managed.v`, aren't the sentence's
-        // text, but the library knows where each came from.
-        let words = words
-            .skip(1)
-            .take(between_walls)
-            .map(|word| SentenceWord::new(text, word.bytes()));
-        let tree = Tree::<LinkWord>::try_from(printed)
-            .ok()?
-            .with_words(words)
-            .ok()?;
-        Some(tree.phrases())
-    }
+        .take(valid)
+        .enumerate()
+        .filter_map(|(index, linkage)| {
+            let score = Score::new(&gold, &linkage.phrases(text)?);
+            Some((index, linkage, score))
+        })
+        // On a tie, the earlier and so cheaper linkage wins.
+        .max_by_key(|(index, _, score)| (*score, Reverse(*index)))
+        .ok_or(SentenceError::NoLinkage)?;
+    let graph = ConceptualGraph::from_linkage(&linkage);
+    Ok(format!("linkage {index}, F1 {:.3}\n{graph:#}", score.f1()))
 }

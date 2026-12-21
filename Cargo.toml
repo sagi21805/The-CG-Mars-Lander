@@ -9,6 +9,7 @@ extend.workspace = true
 link-grammar.workspace = true
 link_rules.workspace = true
 penn_treebank.workspace = true
+rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -24,6 +25,7 @@ extend = "1"
 link-grammar = { path = "link-grammar-rust-bindings/link-grammar" }
 link_rules = { path = "crates/link_rules" }
 penn_treebank = { path = "crates/penn_treebank" }
+rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

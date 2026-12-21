@@ -34,15 +34,14 @@ pub struct Phrases(Vec<PhraseSpan>);
 
 /// How many phrases a test tree shares with a gold tree.
 ///
-/// gold `S NP ADJP VP`, test `S NP ADJP ADVP VP` -> 4 shared of 4 and 5
+/// gold `S NP ADJP VP`, test `S NP ADJP ADVP VP` -> 4 shared, 9 in total
 #[derive(Debug, Clone, Copy)]
 pub struct Score {
     /// Phrases in both trees.
     shared: usize,
-    /// Phrases in the gold tree.
-    gold: usize,
-    /// Phrases in the test tree.
-    test: usize,
+    /// The gold tree's phrases and the test tree's, and at least 1, so
+    /// two trees without phrases score 0.
+    total: usize,
 }
 
 impl Tree<SentenceWord> {
@@ -76,33 +75,38 @@ impl Score {
         }
         Self {
             shared,
-            gold: gold.0.len(),
-            test: test.0.len(),
+            total: (gold.0.len() + test.0.len()).max(1),
         }
     }
 
-    /// `2 * shared / (gold + test)`, from 0 to 1, for printing.
+    /// `2 * shared / total`, from 0 to 1, for printing.
     pub fn f1(&self) -> f64 {
-        (2 * self.shared) as f64 / (self.gold + self.test).max(1) as f64
-    }
-}
-
-/// Equal F1.
-impl PartialEq for Score {
-    fn eq(&self, other: &Self) -> bool {
-        self.partial_cmp(other) == Some(Ordering::Equal)
+        (2 * self.shared) as f64 / self.total as f64
     }
 }
 
 /// Higher F1 is greater. The fractions are compared by cross-multiplying,
 /// so float rounding never decides a tie.
-impl PartialOrd for Score {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        let this = self.shared * (other.gold + other.test);
-        let that = other.shared * (self.gold + self.test);
-        Some(this.cmp(&that))
+impl Ord for Score {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.shared * other.total).cmp(&(other.shared * self.total))
     }
 }
+
+impl PartialOrd for Score {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Equal F1, so `2 of 4` equals `3 of 6`.
+impl PartialEq for Score {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Score {}
 
 /// A node of a tree, which knows the part of the sentence it covers.
 trait Cover {
