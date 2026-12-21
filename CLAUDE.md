@@ -23,7 +23,9 @@ Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `li
 | `crates/link_rules/` | The rule language (`rules/grammar.ebnf`), its parser, compiler and matcher (`Program`), and each language's rules file (`rules/english.rules`). `LanguageRules` and `FromLinkage` build graphs with them. |
 | `crates/penn_treebank/` | Penn Treebank constituency trees (`Tree`), read from the one-line strings stanza and link grammar print, each phrase as the part of the sentence it covers (`Span`, `PhraseSpan`, `Phrases`), and the PARSEVAL score of one tree's phrases against another's (`Score`). |
 | `src/main.rs` | The `the-cg-mars-lander` binary. For each sentence in its `sentences` array, it gets stanza's tree of it from `stanza_server.py` through a pipe (`src/stanza.rs`), picks the linkage whose tree is closest to stanza's, applies the rules and builds the graph. |
-| `stanza_server.py` | Stanza in a Python child process of the binary. It reads a sentence per line on stdin and writes its tree per line on stdout. |
+| `python/stanza_server.py` | Stanza in a Python child process of the binary. It reads a sentence per line on stdin and writes its tree per line on stdout. |
+| `python/wiki.py` | Downloads the Alan Turing article from Wikipedia and writes its sentences to `data/`. Run it from the root with `uv run python python/wiki.py`. |
+| `data/alan_turing_sentences.txt` | The sentences the binary parses, one per line. |
 | `link-grammar-rust-bindings/` | Git submodule (`sagi21805/link-grammar-rust-bindings`). Rust bindings: `link-grammar-sys` (raw FFI) and `link-grammar` (safe API). It has its own nested submodule, upstream C `link-grammar` 5.13.2. |
 | `sources/link-grammar.pdf` | Sleator & Temperley, *Parsing English with a Link Grammar* (1991). The original link grammar paper. |
 | `sources/conceptual-graphs.pdf` | Sowa, *Conceptual Graphs* (Handbook of Knowledge Representation, ch. 5). The CG notation and its logic (CGIF, Common Logic mapping). |
