@@ -5,6 +5,10 @@ version = 4
 [[package]]
 name = "associative_database"
 version = "0.1.0"
+dependencies = [
+ "conceptual_graphs",
+ "link-grammar",
+]
 
 [[package]]
 name = "cc"

@@ -18,6 +18,7 @@ use crate::ConceptId;
 /// plus these.
 ///
 /// - `arguments`, the concepts it joins, in field order.
+/// - `as_ref`, the same relation with references to its concepts.
 /// - `map`, the same relation with a function applied to each concept.
 /// - `try_map`, the same with a function that may fail.
 macro_rules! relation_enum {
@@ -121,6 +122,18 @@ macro_rules! relation_enum {
                     $(
                         Self::$variant { $($field),+ } => {
                             vec![$($field),+]
+                        }
+                    )+
+                }
+            }
+
+            /// The same relation with a reference to each concept, as
+            /// [`Option::as_ref`] gives.
+            pub fn as_ref(&self) -> $relation<&C> {
+                match self {
+                    $(
+                        Self::$variant { $($field),+ } => {
+                            $relation::$variant { $($field),+ }
                         }
                     )+
                 }

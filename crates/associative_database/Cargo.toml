@@ -2,3 +2,7 @@
 name = "associative_database"
 version = "0.1.0"
 edition = "2024"
+
+[dependencies]
+conceptual_graphs.workspace = true
+link-grammar.workspace = true
