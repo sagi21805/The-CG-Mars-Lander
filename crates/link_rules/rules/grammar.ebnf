@@ -11,7 +11,9 @@ block      = "{" trip { "," trip } "}" ;     (* trips run in written order *)
 trip       = origin [ ":" name ] { "->" item } ;
 origin     = "^" side | "@" "origin" ;  (* rules use ^, concepts @origin *)
 
-item       = step [ ":" name ] [ quantifier ] ;  (* x:a* repeats x:a *)
+item       = step [ ":" name ] [ quantifier ]   (* x:a* repeats x:a *)
+           | words ;
+words      = "(" quoted { "|" quoted } ")" ;     (* tests the word *)
 step       = links side ;
 side       = ".L" | ".R" ;
 
@@ -22,6 +24,7 @@ quantifier = "?" | "*" | "+" ;
 relation   = relation_name "(" argument { "," argument } ")" ;
 argument   = name "(" name ")" ;             (* concept(saved_word) *)
 
+quoted        = '"' word '"' ;                   (* as in the sentence *)
 name          = lower { lower | digit | "_" } ;
 relation_name = upper { upper | lower } ;
 lower         = "a" | ... | "z" ;
@@ -37,6 +40,15 @@ digit         = "0" | ... | "9" ;
    - A step follows the first link that matches, its patterns in list
      order, then the word's links in linkage order. When no link matches,
      the rule gives no relation from this starting link.
+   - A link to a list leads to each member of the list, because
+     `LanguageRules` gives the members the links of their conjunction. The
+     rule then gives a relation for each member. An `or` has no links, so
+     no step reaches its members. "which" and "who" lead to their noun in
+     the same way.
+   - `("by" | "via")` goes on when the current word is one of these, and
+     otherwise the rule gives no relation from this starting link. It
+     follows no link, so the walk stays on the word. A step before it has
+     already picked its link, and doesn't look for another one.
    - `[X].L?` takes the step when a link matches and skips it otherwise.
      `[X].L*` takes it for as long as a link matches. `[X].L+` takes it
      once, and the rule gives no relation from this starting link when no
@@ -47,7 +59,7 @@ digit         = "0" | ... | "9" ;
      A rule's trips start at `^`, and a concept's at `@origin`, the
      word its caller passes. Only a save, not a quantifier, may follow
      an origin.
-   - Trips run in written order. A list of links gives priority to the
+   - Trips run in written order. A list of link patterns gives priority to the
      link written first.
    - A rule's name is saved once. Where it is saved, each concept the
      relation calls on it, `concept(name)`, walks from that word, and the

@@ -78,9 +78,17 @@ pub(crate) enum Move<R: LinkRelation, N> {
     Step(Step<R>),
     /// Saves the current word to a name.
     Save(N),
+    /// Goes on only from one of these words.
+    Test(Words),
     /// Takes a step again and again.
     Repeat(Repeat<R, N>),
 }
+
+/// The words that a test accepts, as the sentence writes them.
+///
+/// `("can" | "may")`
+#[derive(Debug, Clone)]
+pub(crate) struct Words(pub Vec<String>);
 
 /// Follows the first link from the current word that matches one of
 /// `links`, and lands on its `side`. The patterns are tried in list

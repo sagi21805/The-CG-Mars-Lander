@@ -8,7 +8,7 @@ use link_grammar::{LinkRelation, LinkSide};
 use crate::Program;
 use crate::hir::{
     ConceptCall, ConceptOrigin, ConceptOutput, File, Links, Move, Path,
-    Quantifier, Repeat, Rule, RuleIndex, Slot, Step, Walk,
+    Quantifier, Repeat, Rule, RuleIndex, Slot, Step, Walk, Words,
 };
 
 /// What the matcher needs to try one rule.
@@ -58,6 +58,9 @@ pub(crate) enum Instruction<R: LinkRelation> {
     Step(Step<R>),
     /// Follows the first link that matches, or continues at the target.
     StepOr(Step<R>, InstructionId),
+    /// Goes on when the current word is one of these, or ends the walk
+    /// without a match.
+    Test(Words),
     /// Keeps the current word in a slot of the rule.
     Save(Slot),
     /// Adds the current word to an output of the concept call that is
@@ -236,6 +239,9 @@ impl<R: LinkRelation, S: Compile<R>> Compile<R> for Move<R, S> {
                 program.push(Instruction::Step(step.clone()));
             }
             Self::Save(name) => program._compile(name),
+            Self::Test(words) => {
+                program.push(Instruction::Test(words.clone()));
+            }
             Self::Repeat(repeat) => program.repeat(repeat),
         }
     }

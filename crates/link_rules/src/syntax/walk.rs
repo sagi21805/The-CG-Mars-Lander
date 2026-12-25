@@ -7,12 +7,14 @@ use std::iter::once;
 use link_grammar::{LinkRelation, LinkSide};
 
 use super::scope::{Scope, spanned};
-use super::stream::{Braced, Bracketed, Parse, ParseStream};
-use super::token::{Ident, UpperWord};
+use super::stream::{
+    Braced, Bracketed, Parenthesized, Parse, ParseStream,
+};
+use super::token::{Ident, QuotedWord, UpperWord};
 use crate::error::{ErrorKind, SpannedError};
 use crate::hir::{
     AnchorOrigin, ConceptOrigin, LinkPattern, Links, Matching, Move, Path,
-    Quantifier, Repeat, SUBSCRIPT_POSITIONS, Step, Trip, Walk,
+    Quantifier, Repeat, SUBSCRIPT_POSITIONS, Step, Trip, Walk, Words,
 };
 
 /// `"{" trip { "," trip } "}"`, whose trips start at an `O` and save to
@@ -69,14 +71,17 @@ impl<'s> Parse<'s> for ConceptOrigin {
     }
 }
 
-/// `step [ ":" name ] [ quantifier ]`. A quantifier repeats the save too,
-/// so the save is resolved once the quantifier is known.
+/// `step [ ":" name ] [ quantifier ] | words`. A quantifier repeats the
+/// save too, so the save is resolved once the quantifier is known.
 ///
 /// `[X].L:a*` -> `Repeat { step: [X].L, save: Some(a), quantifier: Star }`
 fn item<'s, R: LinkRelation, S: Scope<'s>>(
     input: &mut ParseStream<'s>,
     scope: &mut S,
 ) -> Result<Vec<Move<R, S::Name>>, SpannedError> {
+    if let Some(words) = input.parse()? {
+        return Ok(vec![Move::Test(words)]);
+    }
     let step = input.parse()?;
     let name: Option<Ident> = input
         .eat::<Token![:]>()
@@ -105,6 +110,20 @@ fn item<'s, R: LinkRelation, S: Scope<'s>>(
             once(Move::Step(step)).chain(save.map(Move::Save)).collect()
         }
     })
+}
+
+/// `"(" word { "|" word } ")"`
+impl<'s> Parse<'s> for Words {
+    fn parse(input: &mut ParseStream<'s>) -> Result<Self, SpannedError> {
+        let Parenthesized(words) =
+            Parenthesized::parse_with(input, |input| {
+                input.separated::<Token![|], _>(|input| {
+                    let word: QuotedWord = input.parse()?;
+                    Ok(word.text.to_owned())
+                })
+            })?;
+        Ok(Self(words))
+    }
 }
 
 /// `links side`

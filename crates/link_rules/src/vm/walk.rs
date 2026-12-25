@@ -46,8 +46,8 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
     }
 
     /// Runs from `at`, and gives every walk that gets to `match`. There
-    /// is none when a step finds no link, and one for each member when a
-    /// step leads to a list.
+    /// is none when a step finds no link or a test fails, and one for each
+    /// member when a step leads to a list.
     pub(super) fn run(mut self, mut at: Position) -> Vec<Self> {
         let program = self.matcher.program;
         loop {
@@ -65,6 +65,14 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                         [reached] => at = self.follow(at, reached),
                         ref members => return self.split(at, members),
                     }
+                }
+                Instruction::Test(words) => {
+                    let word =
+                        self.matcher.graph.word(at.word).word.text();
+                    if !words.0.iter().any(|accepted| accepted == word) {
+                        return Vec::new();
+                    }
+                    at.pc = at.pc.next();
                 }
                 Instruction::Save(slot) => {
                     self.saved[slot.index()] = Some(at.word);

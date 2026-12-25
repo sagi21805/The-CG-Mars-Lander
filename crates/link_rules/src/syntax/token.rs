@@ -161,6 +161,22 @@ impl<'s> Token<'s> for UpperWord<'s> {
     }
 }
 
+/// A word of the sentence in quotes, such as `"by"`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct QuotedWord<'s> {
+    /// The word without its quotes, borrowed from the source.
+    pub text: &'s str,
+}
+
+impl<'s> Token<'s> for QuotedWord<'s> {
+    const MISSING: ErrorKind = ErrorKind::Expected("a word in quotes");
+
+    fn lex(text: &'s str, _: usize) -> Option<(Self, usize)> {
+        let (word, _) = text.strip_prefix('"')?.split_once('"')?;
+        Some((Self { text: word }, word.len() + 2))
+    }
+}
+
 /// Drops the whitespace and `//` comments that start `text`.
 pub(crate) fn after_trivia(text: &str) -> &str {
     let mut text = text.trim_start();
@@ -173,7 +189,7 @@ pub(crate) fn after_trivia(text: &str) -> &str {
 
 /// Whether some token starts `text`.
 pub(crate) fn starts_token(text: &str) -> bool {
-    text.starts_with(|c: char| c.is_ascii_alphabetic())
+    text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '"')
         || MARKS.iter().any(|mark| text.starts_with(mark))
 }
 
