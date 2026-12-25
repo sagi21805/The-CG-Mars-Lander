@@ -171,6 +171,8 @@ relation_enum! {
         /// A preposition between two concepts, which the thesis calls
         /// `LINK` when it says no more than that.
         Prepositional { head: C, preposition: C, object: C },
+        /// When an action happened, the thesis's `PTIM`.
+        PointInTime { action: C, time: C },
         Svo { subject: C, verb: C, object: C },
         SubSvo { subject: C, verb: C, object: C },
         Possessive { possessor: C, object: C },

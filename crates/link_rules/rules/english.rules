@@ -16,7 +16,11 @@ concept:verb {
 
 concept:noun {
     @origin:words->[G|AN|GN].L:words*,
-    @origin->[Dmcn!|NIn!].L:quantity?->[NN].L:quantity*
+    // 10 -NN-> million -ND-> years
+    @origin->[Dmcn!|NIn!|ND].L:quantity?->[NN].L:quantity*,
+    // 6 <-NIf- to -NIt-> 7, in "6 to 7 million years"
+    @origin->[Dmcn!|NIn!|ND].L?->[NN].L*->[NIf].L:quantity?,
+    @origin->[Dmcn!|NIn!|ND].L?->[NN].L*->[NIt].R:quantity?
 }
 
 // cat <-Ss- is -Pg*b-> eating -Os-> fish
@@ -97,7 +101,25 @@ participle_agent([Mg!]) unless participle_svo {
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
 
-adverb_after_verb([MVa]) {
+// proposed -MVp-> in -IN-> 1758
+year_after_verb([MVp]) {
+    ^.L:v,
+    ^.R->[IN].R:t
+} => PointInTime(verb(v), noun(t)) ;
+
+// 1777 <-IN- in -COw-> Erxleben -Ss-> named
+year_before_subject([CO]) {
+    ^.R->[S].R:v,
+    ^.L->[IN].R:t
+} => PointInTime(verb(v), noun(t)) ;
+
+// diverged -MVa-> ago <-Yt- years
+time_ago([MVa]) {
+    ^.L:v,
+    ^.R->[Yt].L:t
+} => PointInTime(verb(v), noun(t)) ;
+
+adverb_after_verb([MVa]) unless time_ago {
     ^.L:a,
     ^.R:m
 } => Manner(single(a), single(m)) ;
