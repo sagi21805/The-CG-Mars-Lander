@@ -30,9 +30,24 @@ sub_svo([Bs]) {
     ^.R:v->[I].R?->[Os|Op|Ou|Ox].R:o
 } => SubSvo(noun(s), verb(v), noun(o)) ;
 
-// These give way to svo and sub_svo, so a link one of them crossed gives
+// house <-Ss- is -Pa-> red
+// Exact, because in "make them messy" a Pa**j links make and messy, and
+// the subject isn't messy.
+predicate_adjective([Pa!|Paf!|Pam!|Pafm!]) {
+    ^.L->[PP|I].L*->[Ss|Sp].L:n,
+    ^.R:a
+} => Attribute(single(n), single(a)) ;
+
+// bridge <-Ss- was -Pv-> built
+// The bridge is what is built, so it is the object.
+passive([Pv]) {
+    ^.L->[PP|I].L*->[Ss|Sp].L:o,
+    ^.R:v
+} => Object(verb(v), noun(o)) ;
+
+// These give way to the rules above, so a link one of them crossed gives
 // no Agent or Object of its own.
-subject([Ss|Sp]) unless svo {
+subject([Ss|Sp]) unless svo, predicate_adjective, passive {
     ^.L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
