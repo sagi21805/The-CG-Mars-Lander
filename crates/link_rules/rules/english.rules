@@ -45,9 +45,25 @@ relative_object([Bsd|Bpd|Bsw|Bpw]) {
 
 // diseases -Mg-> affecting -Op-> cats
 // Exact, because in "in feeding" a Mgp links a preposition.
-participle_svo([Mg!]) {
+active_participle_svo([Mg!]) {
     ^.L:s,
     ^.R:v->[Os|Op|Ou|Ox].R:o
+} => Svo(noun(s), verb(v), noun(o)) ;
+
+// bridge <-Ss- was -Pv-> built -MVp-> by -Jp-> farmers
+// Only the word tells "by farmers" from "in Rome". The last trip crosses
+// the link that "by" may also have to a noun, so no rule reads it.
+passive_svo([MVp]) {
+    ^.R->("by")->[J!|Js|Jp|Ju].R:s,
+    ^.L:v->[Pv].L->[PP|I].L*->[S|Bs!|Bp!].L:o,
+    ^.R->[Mp|Mf].L?
+} => Svo(noun(s), verb(v), noun(o)) ;
+
+// cats -Mv-> owned -MVp-> by -Jp-> farmers
+passive_participle_svo([MVp]) {
+    ^.R->("by")->[J!|Js|Jp|Ju].R:s,
+    ^.L:v->[Mv].L:o,
+    ^.R->[Mp|Mf].L?
 } => Svo(noun(s), verb(v), noun(o)) ;
 
 // house <-Ss- is -Pa-> red, or cats -Bp-> are, in "cats that are deaf"
@@ -60,7 +76,7 @@ predicate_adjective([Pa!|Paf!|Pam!|Pafm!]) {
 
 // bridge <-Ss- was -Pv-> built
 // The bridge is what is built, so it is the object.
-passive([Pv]) {
+passive([Pv]) unless passive_svo {
     ^.L->[PP|I].L*->[S|Bs!|Bp!].L:o,
     ^.R:v
 } => Object(verb(v), noun(o)) ;
@@ -73,30 +89,30 @@ progressive([Pg*b]) unless svo, sub_svo {
 
 // These give way to the rules above, so a link one of them crossed gives
 // no Agent or Object of its own.
-subject([S]) unless svo, relative_object, predicate_adjective, passive, progressive {
+subject([S]) unless svo, relative_object, passive_svo, predicate_adjective, passive, progressive {
     ^.L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
 
-relative_subject([Bs!|Bp!]) unless sub_svo, predicate_adjective, passive, progressive {
+relative_subject([Bs!|Bp!]) unless sub_svo, passive_svo, predicate_adjective, passive, progressive {
     ^.L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
 
-object([Os|Op|Ou|Ox]) unless svo, sub_svo, participle_svo {
+object([Os|Op|Ou|Ox]) unless svo, sub_svo, active_participle_svo {
     ^.L:v,
     ^.R:o
 } => Object(verb(v), noun(o)) ;
 
 // cats -Mv-> owned
 // The cats are what is owned, so they are the object.
-participle_object([Mv]) {
+participle_object([Mv]) unless passive_participle_svo {
     ^.L:o,
     ^.R:v
 } => Object(verb(v), noun(o)) ;
 
 // cat -Mg-> falling
-participle_agent([Mg!]) unless participle_svo {
+participle_agent([Mg!]) unless active_participle_svo {
     ^.L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
@@ -111,6 +127,18 @@ year_after_verb([MVp]) {
 year_before_subject([CO]) {
     ^.R->[S].R:v,
     ^.L->[IN].R:t
+} => PointInTime(verb(v), noun(t)) ;
+
+// began -MVp-> during -Js-> war
+time_after_verb([MVp]) {
+    ^.L:v,
+    ^.R->("during")->[J!|Js|Jp|Ju].R:t
+} => PointInTime(verb(v), noun(t)) ;
+
+// war <-Js- during -COw-> cats -Sp-> slept
+time_before_subject([CO]) {
+    ^.R->[S].R:v,
+    ^.L->("during")->[J!|Js|Jp|Ju].R:t
 } => PointInTime(verb(v), noun(t)) ;
 
 // diverged -MVa-> ago <-Yt- years
@@ -131,20 +159,20 @@ adverb_before_verb([E!|Em]) {
 } => Manner(single(a), single(m)) ;
 
 // sleep -MVp-> in -Js-> house
-preposition_after_verb([MVp]) {
+preposition_after_verb([MVp]) unless passive_svo, passive_participle_svo, time_after_verb {
     ^.L:h,
     ^.R:p->[J!|Js|Jp|Ju].R:o
 } => Prepositional(verb(h), single(p), noun(o)) ;
 
 // member -Mf-> of -Js-> family
-preposition_after_noun([Mp|Mf]) {
+preposition_after_noun([Mp|Mf]) unless passive_svo, passive_participle_svo {
     ^.L:h,
     ^.R:p->[J!|Js|Jp|Ju].R:o
 } => Prepositional(noun(h), single(p), noun(o)) ;
 
 // humans <-Jp- in -COw-> they -Sp-> detect
 // The opener links to the subject, so the walk goes on to the verb.
-preposition_before_subject([CO]) {
+preposition_before_subject([CO]) unless time_before_subject {
     ^.R->[S].R:h,
     ^.L:p->[J!|Js|Jp|Ju].R:o
 } => Prepositional(verb(h), single(p), noun(o)) ;
@@ -159,6 +187,18 @@ preposition_before_subject([CO]) {
 //       ^.L:subj,
 //       ^.R:v->[Pg].R:obj
 //   } => Svo(noun(subj), verb(v), verb(obj)) ;
+
+// can -Ix-> be -Pv-> prevented
+possible_passive([Pv]) {
+    ^.L->[PP|I].L*->("can"|"could"|"may"|"might"),
+    ^.R:v
+} => Possible(verb(v)) ;
+
+// can -I-> eat
+possible([I]) unless possible_passive {
+    ^.L->("can"|"could"|"may"|"might"),
+    ^.R:v
+} => Possible(verb(v)) ;
 
 possessive([YS|YP]) {
     ^.L:p,

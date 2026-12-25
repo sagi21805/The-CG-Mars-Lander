@@ -173,6 +173,9 @@ relation_enum! {
         Prepositional { head: C, preposition: C, object: C },
         /// When an action happened, the thesis's `PTIM`.
         PointInTime { action: C, time: C },
+        /// An action that the sentence only says can happen, the thesis's
+        /// `PSBL`.
+        Possible { action: C },
         Svo { subject: C, verb: C, object: C },
         SubSvo { subject: C, verb: C, object: C },
         Possessive { possessor: C, object: C },
