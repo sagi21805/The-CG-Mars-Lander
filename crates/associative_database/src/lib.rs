@@ -5,6 +5,7 @@
 //! concept, relation and graph is stored once, and the level above it
 //! refers to it by key. Only the graphs have a hierarchy so far.
 
+mod generality;
 mod normalized;
 mod store;
 

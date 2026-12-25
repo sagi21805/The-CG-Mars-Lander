@@ -7,6 +7,7 @@ name = "associative_database"
 version = "0.1.0"
 dependencies = [
  "conceptual_graphs",
+ "extend",
  "link-grammar",
 ]
 
