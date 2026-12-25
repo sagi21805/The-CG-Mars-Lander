@@ -79,10 +79,24 @@ adverb_before_verb([Em]) {
     ^.L:m
 } => Manner(single(a), single(m)) ;
 
-preposition([MVp]) {
-    ^.L:v,
-    ^.R:p->[Js|Jp|Ju].R:o
-} => Locative(verb(v), single(p), noun(o)) ;
+// sleep -MVp-> in -Js-> house
+preposition_after_verb([MVp]) {
+    ^.L:h,
+    ^.R:p->[J!|Js|Jp|Ju].R:o
+} => Prepositional(verb(h), single(p), noun(o)) ;
+
+// member -Mf-> of -Js-> family
+preposition_after_noun([Mp|Mf]) {
+    ^.L:h,
+    ^.R:p->[J!|Js|Jp|Ju].R:o
+} => Prepositional(noun(h), single(p), noun(o)) ;
+
+// humans <-Jp- in -COw-> they -Sp-> detect
+// The opener links to the subject, so the walk goes on to the verb.
+preposition_before_subject([CO]) {
+    ^.R->[S].R:h,
+    ^.L:p->[J!|Js|Jp|Ju].R:o
+} => Prepositional(verb(h), single(p), noun(o)) ;
 
 // Need to talk about this rule with Gil, slide 88
 //   infinitive_svo([Ss|Sp]) {
@@ -114,7 +128,3 @@ noun_modifier([AN]) {
     ^.R:al,
     ^.L:a
 } => Attribute(single(al), single(a)) ;
-
-object_of_object([Ost | Opt | Osm | Oum]) {
-    ^.R:obj->[Mp | Mf].R->[J].R:owner
-} => ObjectOfObject(noun(obj), noun(owner)) ;

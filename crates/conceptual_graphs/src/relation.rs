@@ -168,13 +168,14 @@ relation_enum! {
         Agent { actor: C, action: C },
         Object { action: C, object: C },
         Manner { action: C, manner: C },
-        Locative { verb: C, preposition: C, locative_object: C },
+        /// A preposition between two concepts, which the thesis calls
+        /// `LINK` when it says no more than that.
+        Prepositional { head: C, preposition: C, object: C },
         Svo { subject: C, verb: C, object: C },
         SubSvo { subject: C, verb: C, object: C },
         Possessive { possessor: C, object: C },
         Purpose { base_verb: C, purpose_verb: C, purpose_object: C },
         Attribute { attribute_locus: C, attribute: C },
-        ObjectOfObject { object: C, object_of_object: C },
     }
     /// Which relation, without its concepts, as a rule names it.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
