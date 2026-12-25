@@ -6,6 +6,7 @@
 //! refers to it by key. Only the graphs have a hierarchy so far.
 
 mod generality;
+mod hierarchy;
 mod normalized;
 mod store;
 
