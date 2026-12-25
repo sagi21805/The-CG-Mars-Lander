@@ -26,10 +26,18 @@ svo([Os|Op|Ou|Ox]) {
     ^.L:v->[PP|I|Pg*b].L*->[S].L:s
 } => Svo(noun(s), verb(v), noun(o)) ;
 
-sub_svo([Bs]) {
+// cats -Bp-> eat -Ou-> fish, in "cats that eat fish"
+// Exact, because a longer link such as Bsw makes the noun the object.
+sub_svo([Bs!|Bp!]) {
     ^.L:s,
-    ^.R:v->[I].R?->[Os|Op|Ou|Ox].R:o
+    ^.R:v->[PP|I|Pg*b].R*->[Os|Op|Ou|Ox].R:o
 } => SubSvo(noun(s), verb(v), noun(o)) ;
+
+// fish -Bsw-> eats <-Ss- cat, in "the fish the cat eats"
+relative_object([Bsd|Bpd|Bsw|Bpw]) {
+    ^.L:o,
+    ^.R:v->[PP|I].L*->[S].L:s
+} => Svo(noun(s), verb(v), noun(o)) ;
 
 // diseases -Mg-> affecting -Op-> cats
 // Exact, because in "in feeding" a Mgp links a preposition.
@@ -38,35 +46,35 @@ participle_svo([Mg!]) {
     ^.R:v->[Os|Op|Ou|Ox].R:o
 } => Svo(noun(s), verb(v), noun(o)) ;
 
-// house <-Ss- is -Pa-> red
+// house <-Ss- is -Pa-> red, or cats -Bp-> are, in "cats that are deaf"
 // Exact, because in "make them messy" a Pa**j links make and messy, and
 // the subject isn't messy.
 predicate_adjective([Pa!|Paf!|Pam!|Pafm!]) {
-    ^.L->[PP|I].L*->[S].L:n,
+    ^.L->[PP|I].L*->[S|Bs!|Bp!].L:n,
     ^.R:a
 } => Attribute(single(n), single(a)) ;
 
 // bridge <-Ss- was -Pv-> built
 // The bridge is what is built, so it is the object.
 passive([Pv]) {
-    ^.L->[PP|I].L*->[S].L:o,
+    ^.L->[PP|I].L*->[S|Bs!|Bp!].L:o,
     ^.R:v
 } => Object(verb(v), noun(o)) ;
 
 // cat <-Ss- is -Pg*b-> sleeping
-progressive([Pg*b]) unless svo {
-    ^.L->[PP|I].L*->[S].L:s,
+progressive([Pg*b]) unless svo, sub_svo {
+    ^.L->[PP|I].L*->[S|Bs!|Bp!].L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
 
 // These give way to the rules above, so a link one of them crossed gives
 // no Agent or Object of its own.
-subject([S]) unless svo, predicate_adjective, passive, progressive {
+subject([S]) unless svo, relative_object, predicate_adjective, passive, progressive {
     ^.L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
 
-relative_subject([Bs]) unless sub_svo {
+relative_subject([Bs!|Bp!]) unless sub_svo, predicate_adjective, passive, progressive {
     ^.L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
