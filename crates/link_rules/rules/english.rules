@@ -31,6 +31,13 @@ sub_svo([Bs]) {
     ^.R:v->[I].R?->[Os|Op|Ou|Ox].R:o
 } => SubSvo(noun(s), verb(v), noun(o)) ;
 
+// diseases -Mg-> affecting -Op-> cats
+// Exact, because in "in feeding" a Mgp links a preposition.
+participle_svo([Mg!]) {
+    ^.L:s,
+    ^.R:v->[Os|Op|Ou|Ox].R:o
+} => Svo(noun(s), verb(v), noun(o)) ;
+
 // house <-Ss- is -Pa-> red
 // Exact, because in "make them messy" a Pa**j links make and messy, and
 // the subject isn't messy.
@@ -64,17 +71,31 @@ relative_subject([Bs]) unless sub_svo {
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
 
-object([Os|Op|Ou|Ox]) unless svo, sub_svo {
+object([Os|Op|Ou|Ox]) unless svo, sub_svo, participle_svo {
     ^.L:v,
     ^.R:o
 } => Object(verb(v), noun(o)) ;
+
+// cats -Mv-> owned
+// The cats are what is owned, so they are the object.
+participle_object([Mv]) {
+    ^.L:o,
+    ^.R:v
+} => Object(verb(v), noun(o)) ;
+
+// cat -Mg-> falling
+participle_agent([Mg!]) unless participle_svo {
+    ^.L:s,
+    ^.R:v
+} => Agent(noun(s), verb(v)) ;
 
 adverb_after_verb([MVa]) {
     ^.L:a,
     ^.R:m
 } => Manner(single(a), single(m)) ;
 
-adverb_before_verb([Em]) {
+// commonly -E-> kept
+adverb_before_verb([E!|Em]) {
     ^.R:a,
     ^.L:m
 } => Manner(single(a), single(m)) ;
