@@ -241,6 +241,7 @@ dependencies = [
 name = "the-cg-mars-lander"
 version = "0.1.0"
 dependencies = [
+ "associative_database",
  "conceptual_graphs",
  "extend",
  "link-grammar",

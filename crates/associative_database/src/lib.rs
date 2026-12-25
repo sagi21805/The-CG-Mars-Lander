@@ -5,9 +5,11 @@
 //! concept, relation and graph is stored once, and the level above it
 //! refers to it by key. Only the graphs have a hierarchy so far.
 
+mod database;
 mod generality;
 mod hierarchy;
 mod normalized;
 mod store;
 
+pub use database::{AssociativeDatabase, Source};
 pub use store::GraphKey;
