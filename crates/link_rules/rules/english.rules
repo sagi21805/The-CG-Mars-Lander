@@ -4,15 +4,14 @@ concept:single {
     @origin:words
 }
 
-// Save past participles on verbs.
+// A verb with its auxiliaries and its particle.
 concept:verb {
     @origin:words,
-    // has -PP- invested
-    @origin->[PP].R:words?,
-    @origin->[PP].L:words?,
-    // would -I- establish
-    @origin->[I].L:words?,
-    @origin->[I].R:words?
+    // could -I- have -PP- eaten, from either end
+    @origin->[PP|I].L:words*,
+    @origin->[PP|I].R:words*,
+    // carried -K- on
+    @origin->[K].R:words?
 }
 
 concept:noun {
@@ -20,9 +19,11 @@ concept:noun {
     @origin->[Dmcn!|NIn!].L:quantity?->[NN].L:quantity*
 }
 
+// cat <-Ss- is -Pg*b-> eating -Os-> fish
+// Not every Pg, because "began singing songs" has one without the b.
 svo([Os|Op|Ou|Ox]) {
     ^.R:o,
-    ^.L:v->[PP].L?->[Ss|Sp].L:s
+    ^.L:v->[PP|I|Pg*b].L*->[S].L:s
 } => Svo(noun(s), verb(v), noun(o)) ;
 
 sub_svo([Bs]) {
@@ -34,20 +35,26 @@ sub_svo([Bs]) {
 // Exact, because in "make them messy" a Pa**j links make and messy, and
 // the subject isn't messy.
 predicate_adjective([Pa!|Paf!|Pam!|Pafm!]) {
-    ^.L->[PP|I].L*->[Ss|Sp].L:n,
+    ^.L->[PP|I].L*->[S].L:n,
     ^.R:a
 } => Attribute(single(n), single(a)) ;
 
 // bridge <-Ss- was -Pv-> built
 // The bridge is what is built, so it is the object.
 passive([Pv]) {
-    ^.L->[PP|I].L*->[Ss|Sp].L:o,
+    ^.L->[PP|I].L*->[S].L:o,
     ^.R:v
 } => Object(verb(v), noun(o)) ;
 
+// cat <-Ss- is -Pg*b-> sleeping
+progressive([Pg*b]) unless svo {
+    ^.L->[PP|I].L*->[S].L:s,
+    ^.R:v
+} => Agent(noun(s), verb(v)) ;
+
 // These give way to the rules above, so a link one of them crossed gives
 // no Agent or Object of its own.
-subject([Ss|Sp]) unless svo, predicate_adjective, passive {
+subject([S]) unless svo, predicate_adjective, passive, progressive {
     ^.L:s,
     ^.R:v
 } => Agent(noun(s), verb(v)) ;
