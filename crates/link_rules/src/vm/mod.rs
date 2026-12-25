@@ -1,8 +1,9 @@
 //! Runs the program over a linkage. Every step follows the first link
-//! that matches, in priority order, and the walk never goes back, so each
-//! starting link gives at most one relation. Each rule keeps the links its
-//! matches crossed, and a rule doesn't start from a link that a rule it
-//! gives way to kept.
+//! that matches, in priority order, and a walk never goes back. When that
+//! link leads to a list, one walk goes on from each member, so a starting
+//! link gives a relation for each choice of members. Each rule keeps the
+//! links its matches crossed, and a rule doesn't start from a link that a
+//! rule it gives way to kept.
 
 mod linkage_graph;
 mod walk;
@@ -43,20 +44,24 @@ impl<'l, L: LanguageRules> Matcher<'l, L> {
 
 impl<'l, L: Language> Matcher<'l, L> {
     /// The first link `step` follows from `word`, by its patterns in list
-    /// order, then in linkage order, and the word it reaches.
-    fn first_reached(
+    /// order, then in linkage order, and the word it reaches. A link to a
+    /// list gives one of these for each member, in sentence order.
+    fn reached(
         &self,
         word: WordIndex,
         step: &Step<L::Relation>,
-    ) -> Option<(LinkId, WordIndex)> {
-        step.links.0.iter().find_map(|pattern| {
-            self.graph
-                .links_beside(word, step.side)
-                .find(|(_, link)| pattern.matches(link.label))
-                .map(|(id, link)| {
-                    (id, WordIndex::new(link.word(step.side)))
-                })
-        })
+    ) -> Vec<(LinkId, WordIndex)> {
+        let beside = || self.graph.links_beside(word, step.side);
+        let first = step.links.0.iter().find_map(|pattern| {
+            beside().find(|(_, link)| pattern.matches(link.label))
+        });
+        let Some((first, _)) = first else {
+            return Vec::new();
+        };
+        beside()
+            .filter(|&(id, _)| self.graph.is_one_link(id, first))
+            .map(|(id, link)| (id, WordIndex::new(link.word(step.side))))
+            .collect()
     }
 
     /// Adds to `target` the relation of every rule, from every link its
@@ -83,8 +88,8 @@ impl<'l, L: Language> Matcher<'l, L> {
                 }
                 // Only a match that adds its relation claims links, so a
                 // skipped match claims nothing.
-                if let Some((relation, crossed)) =
-                    self.relation_from(rule, id, link)
+                for (relation, crossed) in
+                    self.relations_from(rule, id, link)
                 {
                     claim.extend(crossed);
                     target.add_relation(relation);
@@ -104,36 +109,62 @@ impl<'l, L: Language> Matcher<'l, L> {
             .filter(|(_, link)| rule.anchor.matches(link.label))
     }
 
-    /// The relation that `rule` builds when it starts from `link`, whose
-    /// id is `start`, and the links its trips crossed, `start` first. Each
-    /// trip runs from its side of the link, then each field's concept is
-    /// called from its saved word, in field order.
-    fn relation_from(
+    /// The relations that `rule` builds when it starts from `link`, whose
+    /// id is `start`, each with the links its trips crossed, `start`
+    /// first. Each trip runs from its side of the link, then each field's
+    /// concept is called from its saved word, in field order.
+    fn relations_from(
         &self,
         rule: &RuleEntry<L::Relation>,
         start: LinkId,
         link: &Link<L::Relation>,
-    ) -> Option<(FoundRelation<'l, L>, Vec<LinkId>)> {
-        let mut walk = Walk::new(self, rule.slots);
+    ) -> Vec<(FoundRelation<'l, L>, Vec<LinkId>)> {
+        let mut walks = vec![Walk::new(self, start, rule.slots)];
         for trip in &rule.trips {
-            walk.run(Position {
+            let at = Position {
                 pc: trip.entry,
                 word: WordIndex::new(link.word(trip.side)),
-            })?;
+            };
+            walks =
+                walks.into_iter().flat_map(|walk| walk.run(at)).collect();
         }
-        // Taken before the concept calls, so their steps don't count.
-        let mut crossed = vec![start];
-        crossed.append(&mut walk.crossed);
-        // One concept per field, in field order. The first call that stops
-        // at a step gives `None`, so the rule gives no relation.
-        let concepts = rule
-            .output
-            .arguments()
+        walks
             .into_iter()
-            .map(|&call| walk.call(call).map(|found| self.concept(&found)))
-            .collect::<Option<Vec<_>>>()?;
+            .flat_map(|walk| {
+                // Taken before the concept calls, so their steps don't
+                // count.
+                let crossed = walk.crossed.clone();
+                self.relations_of(rule, walk)
+                    .into_iter()
+                    .map(move |relation| (relation, crossed.clone()))
+            })
+            .collect()
+    }
+
+    /// The relations of `walk`, which has run `rule`'s trips. There are
+    /// several when a concept crosses a list, as in "cats can eat and
+    /// sleep".
+    fn relations_of(
+        &self,
+        rule: &RuleEntry<L::Relation>,
+        walk: Walk<'_, 'l, L>,
+    ) -> Vec<FoundRelation<'l, L>> {
+        let mut walks = vec![walk];
+        for &call in rule.output.arguments() {
+            walks = walks
+                .into_iter()
+                .flat_map(|walk| walk.call(call))
+                .collect();
+        }
         // The arity was checked when the rule was parsed.
-        Some((rule.output.kind().join(concepts), crossed))
+        walks
+            .into_iter()
+            .map(|walk| {
+                let concepts =
+                    walk.concepts.iter().map(|found| self.concept(found));
+                rule.output.kind().join(concepts)
+            })
+            .collect()
     }
 
     /// The concept whose words a call collected.

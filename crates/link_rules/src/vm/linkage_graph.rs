@@ -3,7 +3,9 @@
 //! links in its place, so the rules read "dogs and cats eat" as `dogs`
 //! and `cats` each linked to `eat`.
 
-use link_grammar::{Language, Link, LinkSide, Linkage, Word};
+use link_grammar::{
+    Language, Link, LinkRelation, LinkSide, Linkage, Word,
+};
 
 use crate::LanguageRules;
 use crate::valid_range::valid_range;
@@ -13,7 +15,16 @@ pub(super) struct LinkageGraph<'l, L: Language> {
     /// Each word and the links on each side of it, by [`WordIndex`].
     words: Vec<WordNode<'l, L>>,
     /// Each link, by [`LinkId`], in linkage order.
-    links: Vec<Link<L::Relation>>,
+    links: Vec<MeantLink<L::Relation>>,
+}
+
+/// A link between two words that stand for themselves.
+struct MeantLink<R: LinkRelation> {
+    /// The link.
+    link: Link<R>,
+    /// The position in the linkage of the link it was made from. A link
+    /// to a list gives one to each member, all with the same position.
+    original: usize,
 }
 
 impl<'l, L: LanguageRules> LinkageGraph<'l, L> {
@@ -28,18 +39,19 @@ impl<'l, L: LanguageRules> LinkageGraph<'l, L> {
             .links()
             .filter_map(|link| graph.stand_in(link))
             .collect();
-        for link in linkage.links() {
+        for (original, link) in linkage.links().enumerate() {
             if graph.stand_in(link).is_some() {
                 continue;
             }
             let rights = graph.meant(&stand_ins, link.right);
             for left in graph.meant(&stand_ins, link.left) {
                 for &right in &rights {
-                    graph.add(Link {
+                    let link = Link {
                         left,
                         right,
                         ..link
-                    });
+                    };
+                    graph.add(MeantLink { link, original });
                 }
             }
         }
@@ -88,16 +100,17 @@ impl<'l, L: LanguageRules> LinkageGraph<'l, L> {
         words
     }
 
-    /// Adds `link`, unless replacing a word turned it around. Every link
+    /// Adds `meant`, unless replacing a word turned it around. Every link
     /// has its left word first, so a walk that keeps to one side ends.
-    fn add(&mut self, link: Link<L::Relation>) {
-        if link.left >= link.right {
+    fn add(&mut self, meant: MeantLink<L::Relation>) {
+        let Link { left, right, .. } = meant.link;
+        if left >= right {
             return;
         }
         let id = LinkId(self.links.len());
-        self.words[link.left].right.push(id);
-        self.words[link.right].left.push(id);
-        self.links.push(link);
+        self.words[left].right.push(id);
+        self.words[right].left.push(id);
+        self.links.push(meant);
     }
 }
 
@@ -118,7 +131,17 @@ impl<'l, L: Language> LinkageGraph<'l, L> {
 
     /// The link at `id`.
     fn link(&self, LinkId(id): LinkId) -> &Link<L::Relation> {
-        &self.links[id]
+        &self.links[id].link
+    }
+
+    /// Whether `a` and `b` were made from one link of the linkage, so they
+    /// link a word to two members of a list.
+    pub(super) fn is_one_link(
+        &self,
+        LinkId(a): LinkId,
+        LinkId(b): LinkId,
+    ) -> bool {
+        self.links[a].original == self.links[b].original
     }
 
     /// Each link and its id, in linkage order.
@@ -128,7 +151,7 @@ impl<'l, L: Language> LinkageGraph<'l, L> {
         self.links
             .iter()
             .enumerate()
-            .map(|(id, link)| (LinkId(id), link))
+            .map(|(id, meant)| (LinkId(id), &meant.link))
     }
 
     /// The links on `side` of `word` and their ids, in linkage order.

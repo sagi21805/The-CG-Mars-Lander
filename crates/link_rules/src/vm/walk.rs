@@ -12,54 +12,58 @@ use crate::compiler::{Instruction, InstructionId};
 use crate::hir::{ConceptCall, ConceptOutput};
 
 /// One rule's trips from one starting link. Every step follows the first
-/// link that matches, so the walk never goes back.
+/// link that matches, so the walk never goes back. At a list it becomes
+/// one walk for each member.
+#[derive(Clone)]
 pub(super) struct Walk<'m, 'l, L: Language> {
     /// The program and the linkage being walked.
     matcher: &'m Matcher<'l, L>,
     /// The word in each of the rule's slots, once the trips save it.
     saved: Vec<Option<WordIndex>>,
-    /// The links the steps followed, in order.
+    /// The starting link, then the links the steps followed, in order.
     pub(super) crossed: Vec<LinkId>,
     /// The words the concept call that is running has collected.
     words: ConceptWords,
+    /// The words of each concept call that has finished, in call order.
+    pub(super) concepts: Vec<ConceptWords>,
 }
 
 impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
-    /// A walk over `matcher`'s linkage of a rule that saves `slots`
-    /// words.
-    pub(super) fn new(matcher: &'m Matcher<'l, L>, slots: usize) -> Self {
+    /// A walk from the link `start` over `matcher`'s linkage, for a rule
+    /// that saves `slots` words.
+    pub(super) fn new(
+        matcher: &'m Matcher<'l, L>,
+        start: LinkId,
+        slots: usize,
+    ) -> Self {
         Self {
             matcher,
             saved: vec![None; slots],
-            crossed: Vec::new(),
+            crossed: vec![start],
             words: ConceptWords::default(),
+            concepts: Vec::new(),
         }
     }
 
-    /// Runs from `at` to `match`, or `None` when a step finds no link.
-    pub(super) fn run(&mut self, mut at: Position) -> Option<()> {
+    /// Runs from `at`, and gives every walk that gets to `match`. There
+    /// is none when a step finds no link, and one for each member when a
+    /// step leads to a list.
+    pub(super) fn run(mut self, mut at: Position) -> Vec<Self> {
         let program = self.matcher.program;
         loop {
             match program.instruction(at.pc) {
                 Instruction::Step(step) => {
-                    let (link, word) =
-                        self.matcher.first_reached(at.word, step)?;
-                    self.crossed.push(link);
-                    at = Position {
-                        pc: at.pc.next(),
-                        word,
-                    };
+                    match self.matcher.reached(at.word, step)[..] {
+                        [] => return Vec::new(),
+                        [reached] => at = self.follow(at, reached),
+                        ref members => return self.split(at, members),
+                    }
                 }
                 Instruction::StepOr(step, otherwise) => {
-                    match self.matcher.first_reached(at.word, step) {
-                        Some((link, word)) => {
-                            self.crossed.push(link);
-                            at = Position {
-                                pc: at.pc.next(),
-                                word,
-                            }
-                        }
-                        None => at.pc = *otherwise,
+                    match self.matcher.reached(at.word, step)[..] {
+                        [] => at.pc = *otherwise,
+                        [reached] => at = self.follow(at, reached),
+                        ref members => return self.split(at, members),
                     }
                 }
                 Instruction::Save(slot) => {
@@ -71,29 +75,64 @@ impl<'m, 'l, L: Language> Walk<'m, 'l, L> {
                     at.pc = at.pc.next();
                 }
                 Instruction::Jmp(target) => at.pc = *target,
-                Instruction::Match => return Some(()),
+                Instruction::Match => return vec![self],
             }
         }
     }
 
-    /// The words `call` collects from its saved word, once the rule's
-    /// trips have matched, or `None` when one of its concept's trips stops
-    /// at a step. Concepts don't call concepts, so this runs one level
-    /// below the rule's trips.
-    pub(super) fn call(
+    /// Crosses the link of `reached`, and gives the position after the
+    /// step at `at`.
+    fn follow(
         &mut self,
-        call: ConceptCall,
-    ) -> Option<ConceptWords> {
+        at: Position,
+        (link, word): (LinkId, WordIndex),
+    ) -> Position {
+        self.crossed.push(link);
+        Position {
+            pc: at.pc.next(),
+            word,
+        }
+    }
+
+    /// Runs one walk on from each of `members`, which the step at `at`
+    /// reached, and gives all of those that get to `match`.
+    fn split(
+        &self,
+        at: Position,
+        members: &[(LinkId, WordIndex)],
+    ) -> Vec<Self> {
+        members
+            .iter()
+            .flat_map(|&member| {
+                let mut walk = self.clone();
+                let next = walk.follow(at, member);
+                walk.run(next)
+            })
+            .collect()
+    }
+
+    /// The walk with the words `call` collects from its saved word, once
+    /// the rule's trips have matched. There is none when one of the
+    /// concept's trips stops at a step, and several when one crosses a
+    /// list. Concepts don't call concepts, so this runs one level below
+    /// the rule's trips.
+    pub(super) fn call(self, call: ConceptCall) -> Vec<Self> {
         let word = self.saved[call.slot.index()].expect(
             "the trips matched, and each name the relation reads is \
              saved once on every path",
         );
-        let program = self.matcher.program;
-        self.words = ConceptWords::default();
-        for &pc in &program.concepts[call.concept.index()].trips {
-            self.run(Position { pc, word })?;
+        let concept = &self.matcher.program.concepts[call.concept.index()];
+        let mut walks = vec![self];
+        for &pc in &concept.trips {
+            let at = Position { pc, word };
+            walks =
+                walks.into_iter().flat_map(|walk| walk.run(at)).collect();
         }
-        Some(mem::take(&mut self.words))
+        for walk in &mut walks {
+            let words = mem::take(&mut walk.words);
+            walk.concepts.push(words);
+        }
+        walks
     }
 }
 
@@ -108,7 +147,7 @@ pub(super) struct Position {
 
 /// The words one concept call added to each output, once each, in
 /// sentence order.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct ConceptWords {
     /// The words saved to `words`.
     pub(super) words: BTreeSet<WordIndex>,
