@@ -14,9 +14,9 @@ use conceptual_graphs::{
 };
 use link_grammar::{Language, Link, Linkage, Word};
 
-use crate::Program;
 use crate::compiler::RuleEntry;
 use crate::hir::Step;
+use crate::{LanguageRules, Program};
 use linkage_graph::{LinkId, LinkageGraph, WordIndex};
 use walk::{ConceptWords, Position, Walk};
 
@@ -28,7 +28,7 @@ pub(crate) struct Matcher<'l, L: Language> {
     graph: LinkageGraph<'l, L>,
 }
 
-impl<'l, L: Language> Matcher<'l, L> {
+impl<'l, L: LanguageRules> Matcher<'l, L> {
     /// `program`, ready to run over `linkage`.
     pub(crate) fn new(
         program: &'static Program<L::Relation>,
@@ -39,7 +39,9 @@ impl<'l, L: Language> Matcher<'l, L> {
             graph: LinkageGraph::new(linkage),
         }
     }
+}
 
+impl<'l, L: Language> Matcher<'l, L> {
     /// The first link `step` follows from `word`, by its patterns in list
     /// order, then in linkage order, and the word it reaches.
     fn first_reached(

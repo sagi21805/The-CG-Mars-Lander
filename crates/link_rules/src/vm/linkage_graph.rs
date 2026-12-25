@@ -1,8 +1,11 @@
 //! A linkage's words and links, indexed so a step finds the links beside
-//! a word.
+//! a word. A word such as `and` stands for other words, and those get its
+//! links in its place, so the rules read "dogs and cats eat" as `dogs`
+//! and `cats` each linked to `eat`.
 
 use link_grammar::{Language, Link, LinkSide, Linkage, Word};
 
+use crate::LanguageRules;
 use crate::valid_range::valid_range;
 
 /// The linkage's words and links, each pointing at the other.
@@ -13,22 +16,101 @@ pub(super) struct LinkageGraph<'l, L: Language> {
     links: Vec<Link<L::Relation>>,
 }
 
-impl<'l, L: Language> LinkageGraph<'l, L> {
-    /// `linkage`'s words and links.
+impl<'l, L: LanguageRules> LinkageGraph<'l, L> {
+    /// `linkage`'s words and links, with each link to a word that stands
+    /// for others replaced by a link to each of those.
     pub(super) fn new(linkage: &'l Linkage<'l, L>) -> Self {
-        let links: Vec<_> = linkage.links().collect();
-        let mut words: Vec<_> =
-            linkage.words().map(WordNode::new).collect();
-        // In linkage order, so each word's links stay in linkage order.
-        for (id, link) in links.iter().enumerate() {
-            // If the word is on the link left side, then it has a
-            // connection to a word on it's right and viceversa
-            words[link.left].right.push(LinkId(id));
-            words[link.right].left.push(LinkId(id));
+        let mut graph = Self {
+            words: linkage.words().map(WordNode::new).collect(),
+            links: Vec::new(),
+        };
+        let stand_ins: Vec<_> = linkage
+            .links()
+            .filter_map(|link| graph.stand_in(link))
+            .collect();
+        for link in linkage.links() {
+            if graph.stand_in(link).is_some() {
+                continue;
+            }
+            let rights = graph.meant(&stand_ins, link.right);
+            for left in graph.meant(&stand_ins, link.left) {
+                for &right in &rights {
+                    graph.add(Link {
+                        left,
+                        right,
+                        ..link
+                    });
+                }
+            }
         }
-        Self { words, links }
+        graph
     }
 
+    /// The word that stands for the word at `link`'s other end, if one
+    /// does.
+    fn stand_in(&self, link: Link<L::Relation>) -> Option<StandIn> {
+        let end = |word: usize| {
+            L::meant_end(link.label, self.words[word].word.text())
+        };
+        if end(link.right) == Some(LinkSide::Left) {
+            return Some(StandIn {
+                word: link.right,
+                meant: link.left,
+            });
+        }
+        (end(link.left) == Some(LinkSide::Right)).then_some(StandIn {
+            word: link.left,
+            meant: link.right,
+        })
+    }
+
+    /// The words that the word at `index` means, in sentence order.
+    ///
+    /// `cats` -> `cats`
+    /// `and` in "dogs, cats and foxes" -> `dogs`, `cats`, `foxes`
+    /// `or` in "fish or bread" -> none
+    fn meant(&self, stand_ins: &[StandIn], index: usize) -> Vec<usize> {
+        let mut inner = stand_ins
+            .iter()
+            .filter(|stand_in| stand_in.word == index)
+            .peekable();
+        if inner.peek().is_none() {
+            return vec![index];
+        }
+        if !L::means_each(self.words[index].word.text()) {
+            return Vec::new();
+        }
+        // A comma in a list is itself a member of the `and`.
+        let mut words: Vec<_> = inner
+            .flat_map(|stand_in| self.meant(stand_ins, stand_in.meant))
+            .collect();
+        words.sort_unstable();
+        words
+    }
+
+    /// Adds `link`, unless replacing a word turned it around. Every link
+    /// has its left word first, so a walk that keeps to one side ends.
+    fn add(&mut self, link: Link<L::Relation>) {
+        if link.left >= link.right {
+            return;
+        }
+        let id = LinkId(self.links.len());
+        self.words[link.left].right.push(id);
+        self.words[link.right].left.push(id);
+        self.links.push(link);
+    }
+}
+
+/// A word that stands for another, such as `and` for a member of its
+/// list, by their positions in the linkage.
+struct StandIn {
+    /// The word that stands for the other.
+    word: usize,
+    /// The word it means.
+    meant: usize,
+}
+
+impl<'l, L: Language> LinkageGraph<'l, L> {
     /// The word at `index`.
     pub(super) fn word(&self, index: WordIndex) -> &WordNode<'l, L> {
         &self.words[index.index()]

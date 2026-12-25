@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use conceptual_graphs::ConceptualGraph;
 use extend::ext;
 use link_grammar::english::{English, Relation};
-use link_grammar::{Language, Linkage};
+use link_grammar::{Language, LinkLabel, LinkSide, Linkage};
 
 use crate::Program;
 use crate::vm::Matcher;
@@ -18,6 +18,19 @@ pub trait LanguageRules: Language {
 
     /// Whether `word` denies something, as `not` does.
     fn negates(word: &str) -> bool;
+
+    /// The end of a link whose word is meant by `word`, the word at the
+    /// link's other end. `None` when `word` only stands for itself.
+    ///
+    /// `SJl`, `and` -> the left end, `dogs` in "dogs and cats"
+    fn meant_end(
+        label: LinkLabel<Self::Relation>,
+        word: &str,
+    ) -> Option<LinkSide>;
+
+    /// Whether what the sentence says of `word` holds for each word it
+    /// means, as for `and`, but not for `or`.
+    fn means_each(word: &str) -> bool;
 }
 
 /// Builds a graph with a language's rules.
@@ -50,5 +63,33 @@ impl LanguageRules for English {
                 word,
                 "not" | "never" | "no" | "neither" | "nor" | "cannot"
             )
+    }
+
+    fn meant_end(
+        label: LinkLabel<Relation>,
+        word: &str,
+    ) -> Option<LinkSide> {
+        match label.relation {
+            // A conjunction and a member of its list. The first letter
+            // says on which side the member is.
+            Relation::SJ
+            | Relation::VJ
+            | Relation::AJ
+            | Relation::MJ
+            | Relation::RJ => match label.subscript.get(0) {
+                Some('l') => Some(LinkSide::Left),
+                Some('r') => Some(LinkSide::Right),
+                _ => None,
+            },
+            // A noun and the pronoun of its clause, `MXsr` or `MXpr`.
+            Relation::MX => (label.subscript.get(1) == Some('r')
+                && matches!(word, "which" | "who" | "whom"))
+            .then_some(LinkSide::Left),
+            _ => None,
+        }
+    }
+
+    fn means_each(word: &str) -> bool {
+        matches!(word, "and" | "&" | "," | "which" | "who" | "whom")
     }
 }
