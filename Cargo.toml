@@ -9,10 +9,12 @@ extend.workspace = true
 link-grammar.workspace = true
 link_rules.workspace = true
 penn_treebank.workspace = true
-rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+rayon.workspace = true
 
 [workspace]
 members = ["crates/*"]

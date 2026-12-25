@@ -22,12 +22,15 @@ Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `li
 | `crates/conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Word`. It only builds and holds graphs, and knows no rules. |
 | `crates/link_rules/` | The rule language (`rules/grammar.ebnf`), its parser, compiler and matcher (`Program`), and each language's rules file (`rules/english.rules`). `LanguageRules` and `FromLinkage` build graphs with them. |
 | `crates/penn_treebank/` | Penn Treebank constituency trees (`Tree`), read from the one-line strings stanza and link grammar print, a tree's words as places in its sentence (`SentenceWord`, `Span`), each phrase as the part of the sentence it covers (`PhraseSpan`, `Phrases`), and the PARSEVAL score of one tree's phrases against another's (`Score`). |
-| `src/main.rs` | The `the-cg-mars-lander` binary. It takes its `sentences` in batches, in parallel. Each batch gets stanza's trees from `stanza_server.py` through a pipe (`src/stanza.rs`), and `report` then parses each sentence, picks the linkage whose tree is closest to stanza's, applies the rules and builds the graph. |
-| `src/linkage.rs` | `LinkagePhrases`, which gives a linkage's phrases in its sentence, to score against stanza's. |
+| `src/main.rs` | The `the-cg-mars-lander` binary. For each of its `sentences`, one at a time, it gets stanza's tree, takes the closest linkage, applies the rules and prints the graph. The first sentence that fails ends the run. |
+| `examples/batches.rs` | Local, not committed. The same for a whole file, in batches, in parallel. `report` gives each sentence's linkage, F1 and graph, and a sentence that fails is printed as failed. |
+| `src/lib.rs` | The library that the binary and the example share, made of the modules below. |
+| `src/stanza.rs` | `StanzaServer`, the pipe to `stanza_server.py`. |
+| `src/linkage.rs` | `ClosestLinkage`, which parses a sentence and picks the linkage whose tree is closest to stanza's, and `LinkagePhrases`, which gives a linkage's phrases in its sentence, to score against stanza's. |
 | `src/error.rs` | `SentenceError`, why one sentence has no graph. A `StanzaError` is the pipe's, and ends the run. |
 | `python/stanza_server.py` | Stanza in a Python child process of the binary. It reads a sentence per line on stdin and writes its tree per line on stdout. |
 | `python/wiki.py` | Downloads the Alan Turing article from Wikipedia and writes its sentences to `data/`. Run it from the root with `uv run python python/wiki.py`. |
-| `data/alan_turing_sentences.txt` | The sentences the binary parses, one per line. |
+| `data/*.txt` | The sentences of one Wikipedia article each, one per line. `examples/batches.rs` parses `data/cat.txt`. |
 | `link-grammar-rust-bindings/` | Git submodule (`sagi21805/link-grammar-rust-bindings`). Rust bindings: `link-grammar-sys` (raw FFI) and `link-grammar` (safe API). It has its own nested submodule, upstream C `link-grammar` 5.13.2. |
 | `sources/link-grammar.pdf` | Sleator & Temperley, *Parsing English with a Link Grammar* (1991). The original link grammar paper. |
 | `sources/conceptual-graphs.pdf` | Sowa, *Conceptual Graphs* (Handbook of Knowledge Representation, ch. 5). The CG notation and its logic (CGIF, Common Logic mapping). |
@@ -46,10 +49,11 @@ Read the PDFs (`pdftotext` works) before designing the CG encoding or the databa
 git submodule update --init --recursive   # required after a plain clone; there are nested submodules
 ```
 
-From the root, run the binary. The sentences it parses are the `sentences` array in `src/main.rs`. It starts `stanza_server.py` with `uv run` for stanza's trees. For each sentence it prints the sentence, the chosen linkage and its F1, and builds its graph.
+From the root, run the binary. The sentences it parses are the `sentences` array in `src/main.rs`. It starts `stanza_server.py` with `uv run` for stanza's trees. For each sentence it prints the sentence and its graph. The `batches` example, which is local and not committed, runs `data/cat.txt`, and also prints the chosen linkage, its F1 and timings.
 
 ```sh
 cargo run --release
+cargo run --release --example batches
 ```
 
 Commands, run from `link-grammar-rust-bindings/`:
@@ -93,8 +97,8 @@ These are the intended concepts. Update this section when a decision changes. Re
   - **Removed on purpose.** These were built and then taken out. Don't bring them back unless asked: `Choice` (a rule alternates by being written once per alternative), fragments, the `on` keyword and rule branches, groups, `{n,m}` quantifiers, `Split` and backtracking, the VM's cycle guard, copying the captures at each step, a typestate `Scope` with `NestedScope` and `PathScope`, a typestate `LinkPattern`, the `Lower` and `Rename` traits, and the `single` concept.
 - **Choosing a linkage.** Stanza's constituency tree of the sentence counts as the true one. Rust runs it in a child process, `stanza_server.py`, and reads its tree as a string. Each linkage's tree comes from link grammar (`Linkage::constituent_tree`), and the linkage whose phrases have the highest F1 against stanza's wins (PARSEVAL, Black et al. 1991, as evalb scores it, without `ROOT`, part-of-speech tags or punctuation, which no span includes). `ROOT` is syntax around stanza's tree, not a `PhraseTag`, so no phrase can have it. PARSEVAL calls a phrase and its span a bracket; the code calls it a `PhraseSpan`. A tie goes to the earlier, cheaper linkage, and F1 is compared as exact fractions.
   - A `Span` is bytes of the sentence, so the two parsers' words need not agree in text or tokens. `Tree` is generic over its word, which is a `TaggedWord` in stanza's tree and a `LinkWord` in link grammar's, and only a `Tree<SentenceWord>`, whose words hold their own places, has `phrases()`. Stanza's words are found in the sentence in order (`Tree::find_in`), and link grammar's are replaced by the ones its library places (`Tree::with_words`), from `Word::bytes`, in `LinkagePhrases::phrases`.
-  - `report` takes the highest `(Score, Reverse(index))`, so the tie rule is the order of that pair. It scores every linkage, repeated trees too, because skipping them saved under 1% of the time.
-  - The binary runs batches with rayon's `par_chunks`. Stanza is one process behind a `Mutex`, so it answers one batch at a time, and link grammar runs on the batches it has answered. The lock is never held while rayon runs other work, so nested `par_iter`s can't deadlock on it.
+  - `closest_linkage` takes the highest `(Score, Reverse(index))`, so the tie rule is the order of that pair. It scores every linkage, repeated trees too, because skipping them saved under 1% of the time.
+  - `examples/batches.rs` runs batches with rayon's `par_chunks`. Stanza is one process behind a `Mutex`, so it answers one batch at a time, and link grammar runs on the batches it has answered. The lock is never held while rayon runs other work, so nested `par_iter`s can't deadlock on it.
   - The reports are collected in sentence order, so the output doesn't depend on the threads. A `Sentence` can't move between threads, so `report` returns the finished text.
 - **Errors.** `Box<dyn Error>` is only for `main`. Everything else returns its own error enum.
 - **Conceptual graphs** are bipartite: concept nodes (type, referent) and relation nodes. Use CGIF/Common Logic from Sowa as the reference for semantics. Keep an internal graph type independent from any serialization format.
