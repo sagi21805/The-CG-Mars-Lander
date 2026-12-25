@@ -1,8 +1,8 @@
 use std::fmt;
 use std::ops::Index;
 
-use link_grammar::Language;
 use link_grammar::english::English;
+use link_grammar::{Language, Word};
 
 use crate::{Concept, ConceptualRelation};
 
@@ -10,13 +10,13 @@ use crate::{Concept, ConceptualRelation};
 /// relation refers to its concepts by [`ConceptId`], so a concept that
 /// takes part in several relations exists once.
 pub struct ConceptualGraph<'l, L: Language = English> {
-    pub concepts: Vec<Concept<'l, L>>,
+    pub concepts: Vec<Concept<Word<'l, L>>>,
     pub relations: Vec<ConceptualRelation>,
 }
 
 /// A relation that holds its concepts, before a graph gives them ids.
 pub type FoundRelation<'l, L = English> =
-    ConceptualRelation<Concept<'l, L>>;
+    ConceptualRelation<Concept<Word<'l, L>>>;
 
 /// A concept's position in [`ConceptualGraph::concepts`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -26,7 +26,10 @@ impl<'l, L: Language> ConceptualGraph<'l, L> {
     /// Adds `concept` and returns its id. A concept with the same words
     /// is added once, so the second call returns the first id and keeps
     /// the first concept's context.
-    pub fn add_concept(&mut self, concept: Concept<'l, L>) -> ConceptId {
+    pub fn add_concept(
+        &mut self,
+        concept: Concept<Word<'l, L>>,
+    ) -> ConceptId {
         let index = self
             .concepts
             .iter()
@@ -60,9 +63,9 @@ impl<L: Language> Default for ConceptualGraph<'_, L> {
 }
 
 impl<'l, L: Language> Index<ConceptId> for ConceptualGraph<'l, L> {
-    type Output = Concept<'l, L>;
+    type Output = Concept<Word<'l, L>>;
 
-    fn index(&self, id: ConceptId) -> &Concept<'l, L> {
+    fn index(&self, id: ConceptId) -> &Concept<Word<'l, L>> {
         &self.concepts[usize::from(id.0)]
     }
 }

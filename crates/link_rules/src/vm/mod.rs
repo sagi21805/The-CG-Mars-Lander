@@ -135,12 +135,12 @@ impl<'l, L: Language> Matcher<'l, L> {
     }
 
     /// The concept whose words a call collected.
-    fn concept(&self, found: &ConceptWords) -> Concept<'l, L> {
+    fn concept(&self, found: &ConceptWords) -> Concept<Word<'l, L>> {
         Concept {
             words: self.words(&found.words),
             context: Context {
+                negated: false,
                 quantity: self.words(&found.quantity),
-                ..Context::default()
             },
         }
     }
