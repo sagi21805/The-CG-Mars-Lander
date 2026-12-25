@@ -163,7 +163,9 @@ relation_enum! {
     /// A relation between concepts, from Fuchs's set (`theory.pdf`,
     /// Appendix B, §5.1 and chapter 6). A graph stores it with
     /// [`ConceptId`]s, and rules build it with the concepts themselves.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    #[derive(
+        Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash,
+    )]
     pub enum ConceptualRelation<C = ConceptId> {
         Agent { actor: C, action: C },
         Object { action: C, object: C },

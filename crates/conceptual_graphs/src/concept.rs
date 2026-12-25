@@ -6,7 +6,7 @@ use link_grammar::{Language, Word};
 /// what the sentence says about it. Its words are `W`s, which are link
 /// grammar's [`Word`]s while its linkage lives, and `String`s after
 /// [`Self::to_text`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Concept<W> {
     /// The words that name the concept, in sentence order, such as
     /// `has invested`.
@@ -15,7 +15,7 @@ pub struct Concept<W> {
 }
 
 /// What the sentence says about one concept.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Context<W> {
     /// Whether the sentence denies the concept, as `eat` in "The girl
     /// doesn't eat pie".
