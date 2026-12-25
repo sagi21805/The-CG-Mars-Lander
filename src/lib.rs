@@ -7,4 +7,4 @@ mod stanza;
 
 pub use error::SentenceError;
 pub use linkage::ClosestLinkage;
-pub use stanza::{BATCH, PythonError, StanzaError, StanzaServer};
+pub use stanza::{PythonError, StanzaError, StanzaServer};

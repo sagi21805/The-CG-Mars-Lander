@@ -11,10 +11,6 @@ use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-/// How many sentences go to stanza in one request. Stanza batches its work
-/// over a request.
-pub const BATCH: usize = 64;
-
 /// An error talking to stanza.
 #[derive(Debug, thiserror::Error)]
 pub enum StanzaError {
@@ -87,5 +83,15 @@ impl StanzaServer {
     ) -> Result<Vec<Result<String, PythonError>>, StanzaError> {
         writeln!(self.requests, "{}", serde_json::to_string(sentences)?)?;
         self.receive()
+    }
+
+    /// Stanza's tree of `sentence`, on one line, as `Tree::try_from` reads
+    /// it.
+    pub fn tree(&mut self, sentence: &str) -> Result<String, StanzaError> {
+        let tree = self
+            .trees(&[sentence])?
+            .pop()
+            .expect("stanza_server.py answers for each sentence");
+        Ok(tree?)
     }
 }
