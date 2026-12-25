@@ -15,16 +15,21 @@ use crate::vm::Matcher;
 pub trait LanguageRules: Language {
     /// The language's compiled rules.
     fn program() -> &'static Program<Self::Relation>;
+
+    /// Whether `word` denies something, as `not` does.
+    fn negates(word: &str) -> bool;
 }
 
 /// Builds a graph with a language's rules.
 #[ext(name = FromLinkage)]
 pub impl<'l, L: LanguageRules> ConceptualGraph<'l, L> {
     /// The graph the rules of `L` build from `linkage`. Relations come
-    /// grouped by rule in file order, then in link order.
     fn from_linkage(linkage: &'l Linkage<'l, L>) -> Self {
         let mut graph = Self::default();
-        Matcher::new(L::program(), linkage).add_relations_to(&mut graph);
+        if !linkage.words().any(|word| L::negates(word.text())) {
+            Matcher::new(L::program(), linkage)
+                .add_relations_to(&mut graph);
+        }
         graph
     }
 }
@@ -37,4 +42,13 @@ static PROGRAM: LazyLock<Program<Relation>> = LazyLock::new(|| {
 
 impl LanguageRules for English {
     fn program() -> &'static Program<Relation> { &PROGRAM }
+
+    fn negates(word: &str) -> bool {
+        // Link grammar keeps `don't` as one word.
+        word.ends_with("n't")
+            || matches!(
+                word,
+                "not" | "never" | "no" | "neither" | "nor" | "cannot"
+            )
+    }
 }
