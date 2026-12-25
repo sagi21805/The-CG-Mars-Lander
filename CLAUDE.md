@@ -15,16 +15,18 @@ The same input must always give the same output. Avoid anything non-deterministi
 
 ## Repository state
 
-Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `link_rules` builds graphs from linkages, and the root binary joins them. The rest are foundations:
+Early stage. The `conceptual_graphs` crate holds the conceptual graph types, `link_rules` builds graphs from linkages, and the root binary joins them. `associative_database` stores and queries graphs, and the binary doesn't use it yet. The rest are foundations:
 
 | Path | What it is |
 |---|---|
+| `crates/associative_database/` | The associative database (`AssociativeDatabase`), which stores graphs in a hierarchy ordered by how much they say, and answers a graph with the stored ones that say all of it. |
 | `crates/conceptual_graphs/` | The conceptual graph types (`ConceptualGraph`, `Concept`, `Context`, `ConceptualRelation`), built on link-grammar's `Word`. It only builds and holds graphs, and knows no rules. |
 | `crates/link_rules/` | The rule language (`rules/grammar.ebnf`), its parser, compiler and matcher (`Program`), and each language's rules file (`rules/english.rules`). `LanguageRules` and `FromLinkage` build graphs with them. |
 | `crates/penn_treebank/` | Penn Treebank constituency trees (`Tree`), read from the one-line strings stanza and link grammar print, a tree's words as places in its sentence (`SentenceWord`, `Span`), each phrase as the part of the sentence it covers (`PhraseSpan`, `Phrases`), and the PARSEVAL score of one tree's phrases against another's (`Score`). |
 | `src/main.rs` | The `the-cg-mars-lander` binary. For each of its `sentences`, one at a time, it gets stanza's tree, takes the closest linkage, applies the rules and prints the graph. The first sentence that fails ends the run. |
 | `examples/batches.rs` | Local, not committed. The same for a whole file, in batches, in parallel. `report` gives each sentence's linkage, F1 and graph, and a sentence that fails is printed as failed. |
-| `src/lib.rs` | The library that the binary and the example share, made of the modules below. |
+| `examples/database.rs` | Local, not committed. Inserts each sentence of a file into the database, one at a time, prints the graphs that have others above or below them, and answers the questions given after the file. |
+| `src/lib.rs` | The library that the binary and the examples share, made of the modules below. |
 | `src/stanza.rs` | `StanzaServer`, the pipe to `stanza_server.py`. |
 | `src/linkage.rs` | `ClosestLinkage`, which parses a sentence and picks the linkage whose tree is closest to stanza's, and `LinkagePhrases`, which gives a linkage's phrases in its sentence, to score against stanza's. |
 | `src/error.rs` | `SentenceError`, why one sentence has no graph. A `StanzaError` is the pipe's, and ends the run. |
@@ -103,7 +105,15 @@ These are the intended concepts. Update this section when a decision changes. Re
 - **Errors.** `Box<dyn Error>` is only for `main`. Everything else returns its own error enum.
 - **Conceptual graphs** are bipartite: concept nodes (type, referent) and relation nodes. Use CGIF/Common Logic from Sowa as the reference for semantics. Keep an internal graph type independent from any serialization format.
 - **Concept types** need a type hierarchy (a lattice) so generalization works. Decide the source: WordNet-style hypernyms, a fixed ontology, or derived from the corpus. This choice dominates retrieval quality.
-- **Associative database**: graphs are indexed by the sub-graph/generalization partial order. A query is placed in the hierarchy and its specializations are retrieved. Preserve provenance (source document and sentence) for every stored graph, so answers are traceable.
+- **Associative database** (`associative_database`). Graphs are indexed by the sub-graph/generalization partial order. It follows Fuchs's Method VI (`theory.pdf` §3.2.2, §4.5, §5.2, §5.3).
+  - **Tiers.** Concepts, relations and graphs are each stored once, and refer to the tier below by a `usize` key. Only graphs have a hierarchy, because without an ontology the other two would be nearly flat. `Graphs` packs every graph's relation keys in one list. Nothing holds a reference, so that a file format can save the lists as they are and load without comparing any graph.
+  - **Hierarchy.** `GraphKey::EPSILON`, the empty graph, is the most general and is at the top. A graph links to every graph right above and right below it, so it can have several parents, unlike the tree of §5.2, which misses answers. The links don't depend on the insertion order.
+  - **Search.** `insert` and `query` share `place`, and `query` stores nothing. Both start by making a `NormalizedGraph`, whose words are text and whose relations are sorted, each once. Every stored relation is then compared once (`Comparison`), and graphs are compared by key.
+  - **More general** is `Generalizes`, apart from `Ord`, which only sorts. A concept is above another when it is `something`, has no quantity, or has fewer words with the same last one. `Agent` and `Object` are above the `Svo` and `SubSvo` that say them. So §5.3's step 3, that a graph with more relations can't be more general, doesn't hold here.
+  - **Ontology.** `ontology_generalizes` is the one method to fill in, and answers no until then. It must keep the order transitive.
+  - **Known limits.** Each relation is matched alone, so a query that uses one concept twice can match two concepts. Words are text, so two dogs in one sentence are one concept. The word `something` is English and is a constant in `generality.rs`.
+  - **Cost.** A search compares each of its relations with every stored one, so building grows with the square of the corpus. 1243 graphs took 0.7 s to insert.
+  - **Provenance.** `insert` takes an `Option<Source>`, a document and a line, and equal graphs keep every source. No caller knows its document yet.
 - **Tests**: there are none yet, because the behaviour isn't defined. Don't add tests of any kind, doctests included, unless asked.
 
 ## How we work here
