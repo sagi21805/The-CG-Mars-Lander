@@ -123,8 +123,15 @@ year_after_verb([MVp]) {
     ^.R->[IN].R:t
 } => PointInTime(verb(v), noun(t)) ;
 
+// 2007 <-IN- in -COd-> cat -Ss-> was -Pv-> sampled
+// The time is the time of the sampling, so the walk goes on past "was".
+year_before_passive([CO]) {
+    ^.R->[S].R->[PP|I].R*->[Pv|Pg*b].R:v,
+    ^.L->[IN].R:t
+} => PointInTime(verb(v), noun(t)) ;
+
 // 1777 <-IN- in -COw-> Erxleben -Ss-> named
-year_before_subject([CO]) {
+year_before_subject([CO]) unless year_before_passive {
     ^.R->[S].R:v,
     ^.L->[IN].R:t
 } => PointInTime(verb(v), noun(t)) ;
@@ -135,8 +142,14 @@ time_after_verb([MVp]) {
     ^.R->("during")->[J!|Js|Jp|Ju].R:t
 } => PointInTime(verb(v), noun(t)) ;
 
+// war <-Js- during -COw-> cats -Sp-> were -Pv-> fed
+time_before_passive([CO]) {
+    ^.R->[S].R->[PP|I].R*->[Pv|Pg*b].R:v,
+    ^.L->("during")->[J!|Js|Jp|Ju].R:t
+} => PointInTime(verb(v), noun(t)) ;
+
 // war <-Js- during -COw-> cats -Sp-> slept
-time_before_subject([CO]) {
+time_before_subject([CO]) unless time_before_passive {
     ^.R->[S].R:v,
     ^.L->("during")->[J!|Js|Jp|Ju].R:t
 } => PointInTime(verb(v), noun(t)) ;
@@ -147,16 +160,22 @@ time_ago([MVa]) {
     ^.R->[Yt].L:t
 } => PointInTime(verb(v), noun(t)) ;
 
-adverb_after_verb([MVa]) unless time_ago {
+// gradually <-MVa- was -Pv-> slowed
+adverb_before_passive([MVa]) unless time_ago {
+    ^.L->[PP|I].R*->[Pv|Pg*b].R:a,
+    ^.R:m
+} => Manner(verb(a), single(m)) ;
+
+adverb_after_verb([MVa]) unless time_ago, adverb_before_passive {
     ^.L:a,
     ^.R:m
-} => Manner(single(a), single(m)) ;
+} => Manner(verb(a), single(m)) ;
 
 // commonly -E-> kept
 adverb_before_verb([E!|Em]) {
     ^.R:a,
     ^.L:m
-} => Manner(single(a), single(m)) ;
+} => Manner(verb(a), single(m)) ;
 
 // sleep -MVp-> in -Js-> house
 preposition_after_verb([MVp]) unless passive_svo, passive_participle_svo, time_after_verb {
@@ -170,9 +189,15 @@ preposition_after_noun([Mp|Mf]) unless passive_svo, passive_participle_svo {
     ^.R:p->[J!|Js|Jp|Ju].R:o
 } => Prepositional(noun(h), single(p), noun(o)) ;
 
+// Rome <-Js- in -COd-> bridge -Ss-> was -Pv-> built
+preposition_before_passive([CO]) unless time_before_passive {
+    ^.R->[S].R->[PP|I].R*->[Pv|Pg*b].R:h,
+    ^.L:p->[J!|Js|Jp|Ju].R:o
+} => Prepositional(verb(h), single(p), noun(o)) ;
+
 // humans <-Jp- in -COw-> they -Sp-> detect
 // The opener links to the subject, so the walk goes on to the verb.
-preposition_before_subject([CO]) unless time_before_subject {
+preposition_before_subject([CO]) unless time_before_passive, time_before_subject, preposition_before_passive {
     ^.R->[S].R:h,
     ^.L:p->[J!|Js|Jp|Ju].R:o
 } => Prepositional(verb(h), single(p), noun(o)) ;
