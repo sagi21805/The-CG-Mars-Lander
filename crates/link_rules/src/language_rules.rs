@@ -37,6 +37,8 @@ pub trait LanguageRules: Language {
 #[ext(name = FromLinkage)]
 pub impl<'l, L: LanguageRules> ConceptualGraph<'l, L> {
     /// The graph the rules of `L` build from `linkage`. Relations come
+    /// grouped by rule in file order, then in link order. A sentence with
+    /// a word that [negates](LanguageRules::negates) has no relations.
     fn from_linkage(linkage: &'l Linkage<'l, L>) -> Self {
         let mut graph = Self::default();
         if !linkage.words().any(|word| L::negates(word.text())) {
